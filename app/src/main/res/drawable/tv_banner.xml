@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <path
+        android:fillColor="#030712"
+        android:pathData="M0,0h320v180h-320z" />
+    <path
+        android:fillColor="#0B1528"
+        android:pathData="M14,14h292a14,14 0 0,1 14,14v124a14,14 0 0,1 -14,14h-292a14,14 0 0,1 -14,-14v-124a14,14 0 0,1 14,-14z" />
+    <!-- Subtle pitch center circle -->
+    <path
+        android:fillColor="#13253E"
+        android:pathData="M160,18a72,72 0 1,0 0,144a72,72 0 1,0 0,-144zM160,26a64,64 0 1,1 0,128a64,64 0 1,1 0,-128z" />
+    <!-- Stadium accent stripe -->
+    <path
+        android:fillColor="#22C55E"
+        android:pathData="M14,14h6v152h-6z" />
+    <!-- Play circle -->
+    <path
+        android:fillColor="#22C55E"
+        android:pathData="M88,52a38,38 0 1,0 0,76a38,38 0 1,0 0,-76z" />
+    <path
+        android:fillColor="#04130B"
+        android:pathData="M78,70l27,20l-27,20z" />
+    <!-- Clean graphic brand bars -->
+    <path
+        android:fillColor="#F8FAFC"
+        android:pathData="M148,68h128v12h-128z" />
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M148,92h44v8h-44z" />
+    <path
+        android:fillColor="#A3B3C8"
+        android:pathData="M200,92h64v8h-64z" />
+    <path
+        android:fillColor="#EF4444"
+        android:pathData="M148,112h12a6,6 0 0,1 0,12h-12a6,6 0 0,1 0,-12z" />
+    <path
+        android:fillColor="#22C55E"
+        android:pathData="M168,112h42v12h-42z" />
+</vector>

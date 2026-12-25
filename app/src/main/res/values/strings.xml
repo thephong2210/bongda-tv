@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Bóng Đá TV</string>
+    <string name="tab_today">Hôm nay</string>
+    <string name="tab_live_only">Trực tiếp</string>
+    <string name="tab_upcoming">Sắp đá</string>
+    <string name="tab_favorites">Yêu thích</string>
+    <string name="btn_refresh">Làm mới</string>
+    <string name="btn_search">Tìm trận</string>
+    <string name="btn_watch_now">XEM NGAY</string>
+    <string name="btn_wait_stream">CHỜ LUỒNG</string>
+    <string name="btn_retry">Thử lại ngay</string>
+    <string name="league_all">Tất cả giải</string>
+    <string name="label_live">TRỰC TIẾP</string>
+    <string name="label_dual_sync">HD + BLV</string>
+</resources>

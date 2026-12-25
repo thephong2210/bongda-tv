@@ -1,0 +1,5 @@
+-keepattributes *Annotation*
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-keep class com.bongda.tv.model.** { *; }
+-keepclassmembers class com.bongda.tv.** { *; }
