@@ -11,11 +11,16 @@ import android.os.Looper;
 import android.util.LruCache;
 import android.widget.ImageView;
 
-import java.util.Collections;
-import java.util.Set;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Lightweight, low-RAM club & competition crest loader powered by {@link DohHttpClient} so logos
@@ -25,6 +30,9 @@ import java.util.concurrent.Executors;
 public final class TeamLogoLoader {
 
     private static final int MAX_CACHE_BYTES = 4 * 1024 * 1024; // 4 MB TV-safe LRU cache
+    static final long FAILED_URL_COOLDOWN_MS = 120_000L;
+    static final int MAX_FAILED_CACHE_ENTRIES = 256;
+    static final int MAX_DECODED_DIMENSION_PX = 512;
     private static final int[] MONOGRAM_COLORS = {
             0xFF1D4ED8, // Royal Blue
             0xFF0F766E, // Pitch Teal
@@ -38,14 +46,27 @@ public final class TeamLogoLoader {
 
     private final DohHttpClient httpClient;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private final ExecutorService pool = Executors.newFixedThreadPool(3);
+    private final ExecutorService pool;
     private final LruCache<String, Bitmap> memoryCache;
-    private final Set<String> failedUrls = Collections.newSetFromMap(new ConcurrentHashMap<>());
-    private final java.util.Map<String, java.util.List<java.lang.ref.WeakReference<ImageView>>> pendingTargets =
+    private final ConcurrentHashMap<String, Long> failedCooldownUntilMs = new ConcurrentHashMap<>();
+    private final Map<String, List<java.lang.ref.WeakReference<ImageView>>> pendingTargets =
             new ConcurrentHashMap<>();
 
     public TeamLogoLoader(DohHttpClient httpClient) {
         this.httpClient = httpClient;
+        ThreadPoolExecutor executor = new ThreadPoolExecutor(
+                3,
+                3,
+                30L,
+                TimeUnit.SECONDS,
+                new LinkedBlockingQueue<>(),
+                r -> {
+                    Thread t = new Thread(r, "TeamLogoLoader");
+                    t.setDaemon(true);
+                    return t;
+                });
+        executor.allowCoreThreadTimeOut(true);
+        this.pool = executor;
         this.memoryCache = new LruCache<String, Bitmap>(MAX_CACHE_BYTES) {
             @Override
             protected int sizeOf(String key, Bitmap value) {
@@ -60,69 +81,170 @@ public final class TeamLogoLoader {
         String tagKey = safeUrl.isEmpty() ? ("mono:" + teamName) : safeUrl;
         target.setTag(tagKey);
 
-        if (safeUrl.isEmpty() || failedUrls.contains(safeUrl)) {
+        long now = System.currentTimeMillis();
+        if (safeUrl.isEmpty() || isInFailedCooldown(safeUrl, now)) {
             target.setImageBitmap(getOrCreateMonogram(teamName, targetSizePx));
             return;
         }
 
         Bitmap cached = memoryCache.get(safeUrl);
-        if (cached != null) {
+        if (cached != null && !cached.isRecycled()) {
             target.setImageBitmap(cached);
             return;
         }
 
         target.setImageBitmap(getOrCreateMonogram(teamName, targetSizePx));
 
+        if (pool.isShutdown()) {
+            return;
+        }
         boolean shouldFetch = false;
         synchronized (pendingTargets) {
-            java.util.List<java.lang.ref.WeakReference<ImageView>> waiters = pendingTargets.get(safeUrl);
+            List<java.lang.ref.WeakReference<ImageView>> waiters = pendingTargets.get(safeUrl);
             if (waiters == null) {
-                waiters = new java.util.ArrayList<>(2);
+                waiters = new ArrayList<>(2);
                 pendingTargets.put(safeUrl, waiters);
                 shouldFetch = true;
             }
-            waiters.add(new java.lang.ref.WeakReference<>(target));
+            boolean alreadyWaiting = false;
+            for (int i = waiters.size() - 1; i >= 0; i--) {
+                ImageView existing = waiters.get(i).get();
+                if (existing == null) {
+                    waiters.remove(i);
+                } else if (existing == target) {
+                    alreadyWaiting = true;
+                }
+            }
+            if (!alreadyWaiting) {
+                waiters.add(new java.lang.ref.WeakReference<>(target));
+            }
         }
         if (!shouldFetch) {
             return;
         }
 
-        pool.execute(() -> {
-            Bitmap decoded = null;
-            try {
-                DohHttpClient.FetchResult res = httpClient.getFast(
-                        safeUrl, "", "", DohHttpClient.MAX_IMAGE_BYTES);
-                if (res.isSuccessful() && res.body.length > 0) {
-                    decoded = decodeSampledBitmap(res.body, targetSizePx, targetSizePx);
+        try {
+            pool.execute(() -> {
+                if (!hasMatchingWaiter(safeUrl)) {
+                    return;
                 }
-            } catch (Throwable ignored) {
-            }
 
-            java.util.List<java.lang.ref.WeakReference<ImageView>> waiters;
-            synchronized (pendingTargets) {
-                waiters = pendingTargets.remove(safeUrl);
-            }
-            if (decoded == null) {
-                failedUrls.add(safeUrl);
-                return;
-            }
-            final Bitmap finalBmp = decoded;
-            memoryCache.put(safeUrl, finalBmp);
-            if (waiters == null || waiters.isEmpty()) {
-                return;
-            }
-            mainHandler.post(() -> {
-                for (java.lang.ref.WeakReference<ImageView> ref : waiters) {
-                    ImageView iv = ref.get();
-                    if (iv != null && safeUrl.equals(iv.getTag())) {
-                        iv.setImageBitmap(finalBmp);
+                Bitmap decoded = null;
+                try {
+                    DohHttpClient.FetchResult res = httpClient.getFastExternal(
+                            safeUrl, "", "", DohHttpClient.MAX_IMAGE_BYTES);
+                    if (res.isSuccessful() && res.body.length > 0) {
+                        decoded = decodeSampledBitmap(res.body, targetSizePx, targetSizePx);
                     }
+                } catch (Throwable ignored) {
                 }
+
+                List<java.lang.ref.WeakReference<ImageView>> waiters;
+                synchronized (pendingTargets) {
+                    waiters = pendingTargets.remove(safeUrl);
+                }
+                if (decoded == null) {
+                    recordFailedUrl(safeUrl, System.currentTimeMillis());
+                    return;
+                }
+                failedCooldownUntilMs.remove(safeUrl);
+                final Bitmap finalBmp = decoded;
+                memoryCache.put(safeUrl, finalBmp);
+                if (waiters == null || waiters.isEmpty()) {
+                    return;
+                }
+                mainHandler.post(() -> {
+                    for (java.lang.ref.WeakReference<ImageView> ref : waiters) {
+                        ImageView iv = ref.get();
+                        if (iv != null && safeUrl.equals(iv.getTag())) {
+                            iv.setImageBitmap(finalBmp);
+                        }
+                    }
+                });
             });
-        });
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+            synchronized (pendingTargets) {
+                pendingTargets.remove(safeUrl);
+            }
+        }
+    }
+
+    private boolean hasMatchingWaiter(String safeUrl) {
+        synchronized (pendingTargets) {
+            List<java.lang.ref.WeakReference<ImageView>> waiters = pendingTargets.get(safeUrl);
+            if (waiters == null) {
+                return false;
+            }
+            boolean hasMatch = false;
+            for (int i = waiters.size() - 1; i >= 0; i--) {
+                ImageView iv = waiters.get(i).get();
+                if (iv == null || !safeUrl.equals(iv.getTag())) {
+                    waiters.remove(i);
+                } else {
+                    hasMatch = true;
+                }
+            }
+            if (!hasMatch) {
+                pendingTargets.remove(safeUrl);
+            }
+            return hasMatch;
+        }
+    }
+
+    boolean isInFailedCooldown(String url, long nowMs) {
+        Long until = failedCooldownUntilMs.get(url);
+        if (until == null) {
+            return false;
+        }
+        if (nowMs >= until) {
+            failedCooldownUntilMs.remove(url, until);
+            return false;
+        }
+        return true;
+    }
+
+    void recordFailedUrl(String url, long nowMs) {
+        if (url == null || url.isEmpty()) {
+            return;
+        }
+        if (failedCooldownUntilMs.size() >= MAX_FAILED_CACHE_ENTRIES) {
+            pruneFailedCache(nowMs);
+        }
+        failedCooldownUntilMs.put(url, nowMs + FAILED_URL_COOLDOWN_MS);
+    }
+
+    private void pruneFailedCache(long nowMs) {
+        Iterator<Map.Entry<String, Long>> it = failedCooldownUntilMs.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<String, Long> e = it.next();
+            if (e.getValue() == null || nowMs >= e.getValue()) {
+                it.remove();
+            }
+        }
+        if (failedCooldownUntilMs.size() >= MAX_FAILED_CACHE_ENTRIES) {
+            List<Map.Entry<String, Long>> entries = new ArrayList<>(failedCooldownUntilMs.entrySet());
+            entries.sort(Comparator.comparingLong(e -> e.getValue() != null ? e.getValue() : 0L));
+            int toDrop = entries.size() / 2;
+            for (int i = 0; i < toDrop; i++) {
+                failedCooldownUntilMs.remove(entries.get(i).getKey());
+            }
+        }
+    }
+
+    int getFailedCacheSize() {
+        return failedCooldownUntilMs.size();
+    }
+
+    public void clearFailedCache() {
+        failedCooldownUntilMs.clear();
+    }
+
+    public void trimMemory() {
+        memoryCache.trimToSize(MAX_CACHE_BYTES / 4);
     }
 
     public void shutdown() {
+        mainHandler.removeCallbacksAndMessages(null);
         pool.shutdownNow();
         synchronized (pendingTargets) {
             pendingTargets.clear();
@@ -133,12 +255,13 @@ public final class TeamLogoLoader {
     private Bitmap getOrCreateMonogram(String teamName, int sizePx) {
         int dim = Math.max(36, Math.min(160, sizePx));
         String mono = MatchFilterAndSorter.extractMonogram(teamName);
-        String key = "mono:" + mono + ":" + dim;
+        int hash = (teamName != null ? teamName : "BD").hashCode() & 0x7FFFFFFF;
+        int colorIdx = hash % MONOGRAM_COLORS.length;
+        String key = "mono:" + mono + ":" + colorIdx + ":" + dim;
         Bitmap cached = memoryCache.get(key);
-        if (cached != null) {
+        if (cached != null && !cached.isRecycled()) {
             return cached;
         }
-        int colorIdx = Math.abs((teamName != null ? teamName : "BD").hashCode()) % MONOGRAM_COLORS.length;
         Bitmap bmp = Bitmap.createBitmap(dim, dim, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bmp);
 
@@ -178,7 +301,7 @@ public final class TeamLogoLoader {
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
     }
 
-    private static int calculateInSampleSize(BitmapFactory.Options options, int reqW, int reqH) {
+    static int calculateInSampleSize(BitmapFactory.Options options, int reqW, int reqH) {
         int height = options.outHeight;
         int width = options.outWidth;
         int inSampleSize = 1;
@@ -188,6 +311,10 @@ public final class TeamLogoLoader {
             while ((halfH / inSampleSize) >= reqH && (halfW / inSampleSize) >= reqW) {
                 inSampleSize *= 2;
             }
+        }
+        while ((height / inSampleSize) > MAX_DECODED_DIMENSION_PX
+                || (width / inSampleSize) > MAX_DECODED_DIMENSION_PX) {
+            inSampleSize *= 2;
         }
         return inSampleSize;
     }

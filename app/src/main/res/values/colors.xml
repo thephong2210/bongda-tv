@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- UI/UX Pro Max OLED Stadium Broadcast Dark System Tokens -->
+    <!-- UI/UX Pro Max OLED Stadium Broadcast Dark System Tokens (WCAG AA/AAA verified) -->
     <color name="bg_canvas">#030712</color>
-    <color name="bg_surface_deep">#070D1B</color>
     <color name="bg_primary">#0B1222</color>
     <color name="bg_secondary">#162238</color>
     <color name="bg_card">#0E1629</color>
@@ -11,18 +10,35 @@
     <color name="bg_hud">#E6040914</color>
     <color name="bg_dialog">#F50B1324</color>
     <color name="bg_scrim">#99020617</color>
+    <color name="bg_card_pressed">#1C2E4F</color>
 
     <color name="accent_green">#22C55E</color>
-    <color name="accent_green_soft">#163626</color>
+    <color name="accent_green_dark">#15803D</color>
+    <color name="accent_green_pressed">#16A34A</color>
     <color name="on_accent_green">#04130B</color>
     <color name="accent_sky">#38BDF8</color>
+    <color name="accent_sky_pressed">#0EA5E9</color>
     <color name="accent_sky_soft">#102A40</color>
     <color name="accent_gold">#FBBF24</color>
     <color name="accent_gold_soft">#33250B</color>
-    <color name="on_accent_gold">#171204</color>
-    <color name="live_red">#EF4444</color>
-    <color name="live_red_soft">#3B1219</color>
+    <!-- #DC2626 gives 4.83:1 contrast with #FFFFFF (passes WCAG AA for 11sp LIVE badge text) -->
+    <color name="live_red">#DC2626</color>
+    <color name="live_red_accent">#F87171</color>
+    <color name="red_card_bg">#EF4444</color>
     <color name="on_live_red">#FFFFFF</color>
+
+    <color name="badge_4k_bg">#291F07</color>
+    <color name="badge_blv_bg">#19332D</color>
+    <color name="badge_quality_bg">#16283E</color>
+    <color name="crest_bg">#152238</color>
+    <color name="crest_border">#2C3E5A</color>
+    <color name="hero_bg_start">#0E2832</color>
+    <color name="hero_bg_center">#0C1C34</color>
+    <color name="hero_bg_end">#091529</color>
+    <color name="hero_border">#2C4A5E</color>
+    <color name="meter_track_bg">#1E293B</color>
+    <color name="meter_zero_tick">#66FFFFFF</color>
+    <color name="score_pill_bg">#081120</color>
 
     <color name="text_primary">#F8FAFC</color>
     <color name="text_secondary">#CBD5E1</color>

@@ -1,6 +1,7 @@
 package com.bongda.tv.model;
 
 import java.io.Serializable;
+import java.util.Locale;
 
 /**
  * Playable video or Vietnamese commentary stream endpoint attached to a match or IPTV channel.
@@ -73,6 +74,6 @@ public final class StreamSource implements Serializable {
         if (url.isEmpty()) {
             return false;
         }
-        return KIND_HLS.equalsIgnoreCase(kind) || url.toLowerCase().contains(".m3u8");
+        return KIND_HLS.equalsIgnoreCase(kind) || url.toLowerCase(Locale.ROOT).contains(".m3u8");
     }
 }

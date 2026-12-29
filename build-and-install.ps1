@@ -1,7 +1,8 @@
-# Build and install BongDa TV onto TCL Android TV / Google TV over Wi-Fi.
+# Build and install BongDa TV onto Android TV / Google TV over Wi-Fi.
 param(
-    [string]$TvHost = $(if ($env:TV_HOST) { $env:TV_HOST } else { '192.168.1.12' }),
-    [switch]$BuildOnly
+    [string]$TvHost = $(if ($env:TV_HOST) { $env:TV_HOST } else { '192.168.1.13' }),
+    [switch]$BuildOnly,
+    [switch]$SkipTests
 )
 
 $ErrorActionPreference = 'Stop'
@@ -26,13 +27,15 @@ if (-not (Test-Path 'local.properties')) {
     "sdk.dir=$($sdk -replace '\\', '\\')" | Out-File -Encoding ascii 'local.properties'
 }
 
-Write-Host 'Running unit tests...'
-.\gradlew.bat testDebugUnitTest --console=plain
-if ($LASTEXITCODE -ne 0) { throw 'Unit tests failed.' }
+if (-not $SkipTests) {
+    Write-Host 'Running unit tests...'
+    .\gradlew.bat testDebugUnitTest --console=plain
+    if ($LASTEXITCODE -ne 0) { throw 'Unit tests failed.' }
 
-Write-Host 'Running lintDebug...'
-.\gradlew.bat lintDebug --console=plain
-if ($LASTEXITCODE -ne 0) { throw 'Lint failed.' }
+    Write-Host 'Running lintDebug...'
+    .\gradlew.bat lintDebug --console=plain
+    if ($LASTEXITCODE -ne 0) { throw 'Lint failed.' }
+}
 
 Write-Host 'Building release APK...'
 .\gradlew.bat assembleRelease --console=plain
@@ -40,8 +43,12 @@ if ($LASTEXITCODE -ne 0) { throw 'Release build failed.' }
 
 $apk = Join-Path $PSScriptRoot 'app\build\outputs\apk\release\app-release.apk'
 if (-not (Test-Path $apk)) { throw "APK not found: $apk" }
-$sizeKb = [Math]::Round((Get-Item $apk).Length / 1KB, 1)
-Write-Host "Built APK: $apk ($sizeKb KB)"
+$sizeBytes = (Get-Item $apk).Length
+$sizeKb = [Math]::Round($sizeBytes / 1KB, 1)
+$sizeMb = [Math]::Round($sizeBytes / 1MB, 2)
+$sha256 = (Get-FileHash -Algorithm SHA256 $apk).Hash.ToLowerInvariant()
+Write-Host "Built APK: $apk ($sizeKb KB / $sizeMb MB)"
+Write-Host "SHA-256:   $sha256"
 
 if ($BuildOnly) {
     exit 0
@@ -54,7 +61,11 @@ if (-not $adb -and (Test-Path "$sdk\platform-tools\adb.exe")) {
 if (-not $adb) { throw 'adb not found.' }
 
 Write-Host "Connecting ADB to ${TvHost}:5555..."
-& $adb connect "${TvHost}:5555"
+$connOut = & $adb connect "${TvHost}:5555" 2>&1 | Out-String
+Write-Host $connOut.Trim()
+if ($connOut -match 'cannot connect|failed to connect|unable to connect') {
+    throw "Failed to connect ADB to ${TvHost}:5555."
+}
 & $adb -s "${TvHost}:5555" install -r $apk
 if ($LASTEXITCODE -ne 0) { throw 'adb install failed.' }
 & $adb -s "${TvHost}:5555" shell am start -W -n com.bongda.tv/.ui.MainActivity

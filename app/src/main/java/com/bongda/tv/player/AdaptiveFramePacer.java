@@ -14,23 +14,32 @@ public final class AdaptiveFramePacer {
     private static final long MAX_CONSECUTIVE_PTS_DELTA_US = 250_000L;
     private static final long REANCHOR_DRIFT_THRESHOLD_NS = 45L * MS_TO_NS;
     private static final long MAX_TARGET_DEVIATION_NS = 22L * MS_TO_NS;
-    private static final long MIN_RENDER_DELTA_NS = 10L * MS_TO_NS;
+    private static final long MIN_RENDER_DELTA_NS = 6L * MS_TO_NS;
     private static final long MAX_RENDER_DELTA_NS = 120L * MS_TO_NS;
     private static final long PERIOD_LOCK_RESIDUAL_NS = 2_200_000L;
     private static final long DISPLAY_MATCH_TOLERANCE_NS = 1_500_000L;
     private static final int MIN_DELTAS_FOR_PERIOD_LOCK = 10;
     private static final int SENT_RING_SIZE = 64;
 
-    private static final long[] CANDIDATE_PERIODS_NS = {
+    private static final long[] CANDIDATE_PERIODS_60_NS = {
+            20_000_000L, // 50.000 Hz
+            16_666_667L, // 60.000 Hz
+            16_683_333L  // 59.940 Hz
+    };
+    private static final long[] CANDIDATE_PERIODS_HIGH_HZ_NS = {
+            10_000_000L, // 100.000 Hz
+            8_333_333L,  // 120.000 Hz
+            8_341_667L,  // 119.880 Hz
             20_000_000L, // 50.000 Hz
             16_666_667L, // 60.000 Hz
             16_683_333L  // 59.940 Hz
     };
 
-    private final long reportedDisplayPeriodNs;
+    private long reportedDisplayPeriodNs;
+    private long[] candidatePeriodsNs;
     private final long[] sentPtsUs = new long[SENT_RING_SIZE];
     private final long[] sentTargetNs = new long[SENT_RING_SIZE];
-    private final double[] candidateResidualNs = new double[CANDIDATE_PERIODS_NS.length];
+    private double[] candidateResidualNs;
 
     private int sentRingCursor = 0;
     private boolean anchored = false;
@@ -53,6 +62,11 @@ public final class AdaptiveFramePacer {
         } else {
             this.reportedDisplayPeriodNs = 16_666_667L;
         }
+        float effectiveHz = getReportedDisplayRefreshHz();
+        this.candidatePeriodsNs = effectiveHz >= 90f
+                ? CANDIDATE_PERIODS_HIGH_HZ_NS
+                : CANDIDATE_PERIODS_60_NS;
+        this.candidateResidualNs = new double[candidatePeriodsNs.length];
         resetState(false);
     }
 
@@ -108,10 +122,54 @@ public final class AdaptiveFramePacer {
         return formatFrameRate;
     }
 
-    public float getReportedDisplayRefreshHz() {
+    public synchronized float getReportedDisplayRefreshHz() {
         return reportedDisplayPeriodNs > 0L
                 ? (float) (1_000_000_000.0d / reportedDisplayPeriodNs)
                 : 60.0f;
+    }
+
+    /**
+     * Updates the reported platform {@link android.view.Display} refresh rate when the TV
+     * switches display modes (e.g. 60 Hz -&gt; 50 Hz or 60 Hz &lt;-&gt; 120 Hz), re-evaluating
+     * hardware VSYNC compatibility and clearing any stale mismatch/phase offset once aligned.
+     */
+    public synchronized void updateReportedDisplayRefreshHz(float reportedDisplayRefreshHz) {
+        if (!Float.isFinite(reportedDisplayRefreshHz)
+                || reportedDisplayRefreshHz <= 10f
+                || reportedDisplayRefreshHz >= 300f) {
+            return;
+        }
+        long newReportedPeriodNs = Math.round(1_000_000_000.0d / reportedDisplayRefreshHz);
+        this.reportedDisplayPeriodNs = newReportedPeriodNs;
+        float effectiveHz = getReportedDisplayRefreshHz();
+        long[] targetCandidates = effectiveHz >= 90f
+                ? CANDIDATE_PERIODS_HIGH_HZ_NS
+                : CANDIDATE_PERIODS_60_NS;
+        if (targetCandidates != this.candidatePeriodsNs) {
+            double[] nextResiduals = new double[targetCandidates.length];
+            for (int i = 0; i < targetCandidates.length; i++) {
+                double preserved = 4_000_000.0d;
+                for (int j = 0; j < this.candidatePeriodsNs.length; j++) {
+                    if (this.candidatePeriodsNs[j] == targetCandidates[i]) {
+                        preserved = this.candidateResidualNs[j];
+                        break;
+                    }
+                }
+                nextResiduals[i] = preserved;
+            }
+            this.candidatePeriodsNs = targetCandidates;
+            this.candidateResidualNs = nextResiduals;
+        }
+        if (measuredHwPeriodNs > 0L) {
+            if (isDisplayPeriodCompatible(measuredHwPeriodNs, reportedDisplayPeriodNs)) {
+                displayMatchConfirmed = true;
+                displayMismatchDetected = false;
+                phaseOffsetNs = 0L;
+            } else {
+                displayMatchConfirmed = false;
+                displayMismatchDetected = true;
+            }
+        }
     }
 
     public synchronized void onFrameRendered(long presentationTimeUs, long renderedNanoTimeNs) {
@@ -133,7 +191,7 @@ public final class AdaptiveFramePacer {
         long marginNs = renderedNanoTimeNs - targetSentNs;
         if (marginNs > 500_000L && marginNs < 65L * MS_TO_NS) {
             validMarginSamples++;
-            long periodNs = measuredHwPeriodNs > 0L ? measuredHwPeriodNs : 20_000_000L;
+            long periodNs = measuredHwPeriodNs > 0L ? measuredHwPeriodNs : reportedDisplayPeriodNs;
             if (!displayMatchConfirmed) {
                 long phaseInPeriod = marginNs % periodNs;
                 long idealMargin = periodNs / 2L;
@@ -210,8 +268,8 @@ public final class AdaptiveFramePacer {
 
     private void updatePeriodDetector(long deltaNs) {
         renderedDeltaCount++;
-        for (int i = 0; i < CANDIDATE_PERIODS_NS.length; i++) {
-            long p = CANDIDATE_PERIODS_NS[i];
+        for (int i = 0; i < candidatePeriodsNs.length; i++) {
+            long p = candidatePeriodsNs[i];
             long rem = deltaNs % p;
             long err = Math.min(rem, p - rem);
             candidateResidualNs[i] = candidateResidualNs[i] * 0.85d + err * 0.15d;
@@ -221,23 +279,54 @@ public final class AdaptiveFramePacer {
         }
         int bestIdx = 0;
         double bestErr = candidateResidualNs[0];
-        for (int i = 1; i < CANDIDATE_PERIODS_NS.length; i++) {
+        for (int i = 1; i < candidatePeriodsNs.length; i++) {
             if (candidateResidualNs[i] < bestErr) {
                 bestErr = candidateResidualNs[i];
                 bestIdx = i;
             }
         }
+        // On 100/120 Hz panels, 50/60fps deltas divide both the native refresh period and its 2x
+        // sub-harmonic; promote a reported-compatible divisor if its residual is nearly identical.
+        long bestPeriod = candidatePeriodsNs[bestIdx];
         if (bestErr <= PERIOD_LOCK_RESIDUAL_NS) {
-            measuredHwPeriodNs = CANDIDATE_PERIODS_NS[bestIdx];
-            long diffFromDisplay = Math.abs(measuredHwPeriodNs - reportedDisplayPeriodNs);
-            if (diffFromDisplay <= DISPLAY_MATCH_TOLERANCE_NS) {
+            for (int i = 0; i < candidatePeriodsNs.length; i++) {
+                long p = candidatePeriodsNs[i];
+                if (p < bestPeriod
+                        && candidateResidualNs[i] <= bestErr + 5_000.0d
+                        && isDisplayPeriodCompatible(p, reportedDisplayPeriodNs)) {
+                    long mult = Math.round((double) bestPeriod / (double) p);
+                    if (mult >= 2L && mult <= 5L && Math.abs(bestPeriod - (p * mult)) <= 5_000L) {
+                        bestIdx = i;
+                        bestErr = candidateResidualNs[i];
+                        break;
+                    }
+                }
+            }
+        }
+        if (bestErr <= PERIOD_LOCK_RESIDUAL_NS) {
+            measuredHwPeriodNs = candidatePeriodsNs[bestIdx];
+            if (isDisplayPeriodCompatible(measuredHwPeriodNs, reportedDisplayPeriodNs)) {
                 displayMatchConfirmed = true;
                 displayMismatchDetected = false;
+                phaseOffsetNs = 0L;
             } else {
                 displayMatchConfirmed = false;
                 displayMismatchDetected = true;
             }
         }
+    }
+
+    private static boolean isDisplayPeriodCompatible(long measuredNs, long reportedNs) {
+        if (Math.abs(measuredNs - reportedNs) <= DISPLAY_MATCH_TOLERANCE_NS) {
+            return true;
+        }
+        if (reportedNs > 0L && measuredNs > reportedNs) {
+            long mult = Math.round((double) measuredNs / (double) reportedNs);
+            if (mult >= 2L && mult <= 5L) {
+                return Math.abs(measuredNs - (reportedNs * mult)) <= DISPLAY_MATCH_TOLERANCE_NS;
+            }
+        }
+        return false;
     }
 
     private void recordSentTarget(long ptsUs, long targetNs) {

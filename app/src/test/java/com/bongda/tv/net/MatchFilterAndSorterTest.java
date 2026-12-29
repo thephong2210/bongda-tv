@@ -137,4 +137,113 @@ public final class MatchFilterAndSorterTest {
         assertFalse(HttpStreamPolicy.isSafeImageUrl("javascript:alert(1)"));
         assertEquals("Real Madrid", HttpStreamPolicy.sanitizeText("  Real\n\tMadrid  "));
     }
+
+    @Test
+    public void shortenLeagueLabel_andAgeLabel_andExpandedAliases_workCleanly() {
+        assertEquals("AFC Champions", MatchFilterAndSorter.shortenLeagueLabel("AFC Giải vô địch Champions League Elite"));
+        assertEquals("Cúp C1", MatchFilterAndSorter.shortenLeagueLabel("UEFA Champions League"));
+        assertEquals("V-League", MatchFilterAndSorter.shortenLeagueLabel("VĐQG Việt Nam"));
+        assertFalse(MatchFilterAndSorter.shortenLeagueLabel("VĐQG Bồ Đào Nha Mùa Giải Mới").contains("Giả…"));
+
+        long now = 1_796_650_000_000L;
+        assertEquals("Vừa xong", MatchFilterAndSorter.formatAgeLabel(now - 20_000L, now));
+        assertEquals("5p trước", MatchFilterAndSorter.formatAgeLabel(now - 5 * 60_000L, now));
+        assertEquals("2g trước", MatchFilterAndSorter.formatAgeLabel(now - 2 * 3600_000L, now));
+        assertEquals("", MatchFilterAndSorter.formatAgeLabel(0L, now));
+
+        assertEquals(MatchRepository.normalizeName("Man United"),
+                MatchRepository.normalizeName("Man Utd"));
+        assertEquals(MatchRepository.normalizeName("Juve"),
+                MatchRepository.normalizeName("Juventus FC"));
+        assertEquals(MatchRepository.normalizeName("LPBank HAGL"),
+                MatchRepository.normalizeName("Hoàng Anh Gia Lai"));
+        assertEquals(MatchRepository.normalizeName("Viettel"),
+                MatchRepository.normalizeName("Thể Công Viettel"));
+    }
+
+    @Test
+    public void mergeMatches_prefersLiveScoreAndStatusOverStaleNonLiveDuplicate() {
+        FootballMatch stale = new FootballMatch(
+                "eb:1", "Arsenal", "Chelsea", "", "", "Premier League",
+                1796650000000L, false, "0 - 0", "Hoa Đào",
+                Collections.emptyList(), Collections.emptyList(),
+                "", "", "", 0, 0, false);
+        FootballMatch live = new FootballMatch(
+                "gv:1", "Arsenal", "Chelsea", "", "", "Premier League",
+                1796650000000L, true, "2 - 1", "VeBo",
+                Collections.emptyList(), Collections.emptyList(),
+                "", "H2", "HT 1-0", 1, 0, false);
+
+        List<FootballMatch> merged = MatchRepository.mergeMatches(Arrays.asList(stale, live));
+        assertEquals(1, merged.size());
+        assertTrue(merged.get(0).live);
+        assertEquals("2 - 1", merged.get(0).scoreText);
+        assertEquals("H2", merged.get(0).statusLabel);
+        assertEquals("HT 1-0", merged.get(0).htScoreText);
+        assertEquals(1, merged.get(0).homeRedCards);
+    }
+
+    @Test
+    public void countdownAndMonogram_coverBoundaryStates() {
+        long now = 1_796_650_000_000L;
+        assertEquals("Chờ lịch", MatchFilterAndSorter.formatKickoffCountdown(0L, now));
+        assertEquals("Sắp bắt đầu", MatchFilterAndSorter.formatKickoffCountdown(now - 60_000L, now));
+        assertEquals("MU", MatchFilterAndSorter.extractMonogram("CLB MU"));
+        assertEquals("BD", MatchFilterAndSorter.extractMonogram("   "));
+    }
+
+    @Test
+    public void shortenLeagueLabel_stripsVietnamesePrefixesAndCapitalizesFirstLetter() {
+        assertEquals("U19 Việt Nam", MatchFilterAndSorter.shortenLeagueLabel("Giải vô địch bóng đá U19 Việt Nam"));
+        assertEquals("Bóng đá U19 Việt Nam", MatchFilterAndSorter.shortenLeagueLabel("bóng đá U19 Việt Nam"));
+        assertEquals("VĐQG Bồ Đào Nha", MatchFilterAndSorter.shortenLeagueLabel("Giải Bóng đá Vô địch Quốc gia Bồ Đào Nha"));
+        assertEquals("Nữ Úc", MatchFilterAndSorter.shortenLeagueLabel("Giải bóng đá nữ Úc"));
+        assertEquals("Chuyên nghiệp Jordan", MatchFilterAndSorter.shortenLeagueLabel("Giải bóng đá chuyên nghiệp Jordan"));
+        assertEquals("U19 Việt Nam", MatchFilterAndSorter.shortenLeagueLabel("Gia\u0309i v\u00f4 \u0111i\u0323ch bo\u0301ng \u0111a\u0301 U19 Vi\u1ec7t Nam"));
+        assertEquals("U19 Việt Nam", MatchFilterAndSorter.shortenLeagueLabel("Giải\u00A0vô\u00A0địch\u00A0bóng\u00A0đá\u00A0U19\u00A0Việt\u00A0Nam"));
+        assertEquals("Đầu mùa giải", MatchFilterAndSorter.shortenLeagueLabel("đầu mùa giải"));
+        assertEquals("Ngoại hạng Ai Cập", MatchFilterAndSorter.shortenLeagueLabel("Giải Ngoại hạng Ai Cập"));
+        assertEquals("Hạng Hai Bồ Đào Nha", MatchFilterAndSorter.shortenLeagueLabel("Giải hạng Hai Bồ Đào Nha"));
+        assertEquals("Hạng hai bồ đào nha", MatchFilterAndSorter.shortenLeagueLabel("giải hạng hai bồ đào nha"));
+        assertEquals("Ngoại hạng Ai Cập", MatchFilterAndSorter.shortenLeagueLabel("Gia\u0309i\u00A0Ngoa\u0323i ha\u0323ng Ai C\u00e2\u0323p"));
+        assertEquals("VĐQG Bồ Đào Nha", MatchFilterAndSorter.shortenLeagueLabel("Giải VĐQG Bồ Đào Nha"));
+        assertEquals("Giải đấu mùa xuân", MatchFilterAndSorter.shortenLeagueLabel("Giải đấu mùa xuân"));
+        assertEquals("Giải đấu, mùa 2026", MatchFilterAndSorter.shortenLeagueLabel("Giải đấu, mùa 2026"));
+        assertEquals("Giải đấu", MatchFilterAndSorter.shortenLeagueLabel("Giải đấu"));
+        assertEquals("Đầu mùa", MatchFilterAndSorter.shortenLeagueLabel("Giải đầu mùa"));
+        assertEquals("Giải", MatchFilterAndSorter.shortenLeagueLabel("Giải"));
+        assertEquals("V-League", MatchFilterAndSorter.shortenLeagueLabel("Giải bóng đá Vô địch Quốc gia Việt Nam"));
+        assertEquals("Cúp QG Bồ Đào Nha", MatchFilterAndSorter.shortenLeagueLabel("Cúp Quốc gia Bồ Đào Nha"));
+        assertEquals("Cúp Quốc gia Bỉ", MatchFilterAndSorter.shortenLeagueLabel("Cúp Quốc gia Bỉ"));
+        assertEquals("Hạng nhất Ả Rập Xê Út", MatchFilterAndSorter.shortenLeagueLabel("Giải bóng đá Hạng nhất Ả Rập Xê Út"));
+        assertEquals("Ngoại hạng Iraq", MatchFilterAndSorter.shortenLeagueLabel("Giải Ngoại hạng Iraq"));
+        assertEquals("Liga 1 Indonesia", MatchFilterAndSorter.shortenLeagueLabel("Giải bóng đá Liga 1 Indonesia"));
+        assertEquals("Serie B Italia", MatchFilterAndSorter.shortenLeagueLabel("Giải bóng đá Serie B Italia"));
+        assertFalse(MatchFilterAndSorter.shortenLeagueLabel("Giải hạng Hai Bồ Đào Nha").contains("…"));
+        assertFalse(MatchFilterAndSorter.shortenLeagueLabel("Giải Ngoại hạng Ai Cập").contains("Giải"));
+    }
+
+    @Test
+    public void shouldShowHtScore_hidesHtDuringFirstHalfAndUpcoming() {
+        FootballMatch h1 = new FootballMatch("1", "A", "B", "", "", "L", 1L, true, "1 - 0", "X",
+                Collections.emptyList(), Collections.emptyList(), "", "H1", "HT 0-0", 0, 0, false);
+        FootballMatch ht = new FootballMatch("2", "A", "B", "", "", "L", 1L, true, "1 - 0", "X",
+                Collections.emptyList(), Collections.emptyList(), "", "HT", "HT 1-0", 0, 0, false);
+        FootballMatch h2 = new FootballMatch("3", "A", "B", "", "", "L", 1L, true, "2 - 0", "X",
+                Collections.emptyList(), Collections.emptyList(), "", "H2", "HT 0-0", 0, 0, false);
+        FootballMatch kt = new FootballMatch("4", "A", "B", "", "", "L", 1L, false, "2 - 1", "X",
+                Collections.emptyList(), Collections.emptyList(), "", "KT", "HT 1-0", 0, 0, true);
+        FootballMatch upcoming = new FootballMatch("5", "A", "B", "", "", "L", 1L, false, "", "X",
+                Collections.emptyList(), Collections.emptyList(), "", "", "HT 0-0", 0, 0, false);
+        FootballMatch emptyHt = new FootballMatch("6", "A", "B", "", "", "L", 1L, true, "2 - 0", "X",
+                Collections.emptyList(), Collections.emptyList(), "", "H2", "", 0, 0, false);
+
+        assertFalse(MatchFilterAndSorter.shouldShowHtScore(null));
+        assertFalse(MatchFilterAndSorter.shouldShowHtScore(h1));
+        assertTrue(MatchFilterAndSorter.shouldShowHtScore(ht));
+        assertTrue(MatchFilterAndSorter.shouldShowHtScore(h2));
+        assertTrue(MatchFilterAndSorter.shouldShowHtScore(kt));
+        assertFalse(MatchFilterAndSorter.shouldShowHtScore(upcoming));
+        assertFalse(MatchFilterAndSorter.shouldShowHtScore(emptyHt));
+    }
 }

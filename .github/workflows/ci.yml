@@ -6,9 +6,17 @@ on:
   pull_request:
     branches: [ main ]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -29,5 +37,29 @@ jobs:
       - name: Run Android Lint
         run: ./gradlew lintDebug --console=plain
 
-      - name: Build Debug APK
-        run: ./gradlew assembleDebug --console=plain
+      - name: Build R8-Shrunk Release APK
+        run: ./gradlew assembleRelease --console=plain
+
+      - name: Enforce APK Size Budget (< 2.0 MB)
+        run: |
+          APK="app/build/outputs/apk/release/app-release.apk"
+          BYTES=$(stat -c%s "$APK")
+          echo "Release APK size: ${BYTES} bytes"
+          test "$BYTES" -lt 2097152
+
+      - name: Upload Lint & Test Reports on Failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-reports
+          path: |
+            app/build/reports/lint-results-debug.html
+            app/build/reports/tests/testDebugUnitTest/
+          retention-days: 7
+
+      - name: Upload Release APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bongda-tv-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
+          retention-days: 7

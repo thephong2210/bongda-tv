@@ -85,6 +85,97 @@ public final class TsAudioRepackagerTest {
         assertNull(TsAudioRepackager.repackageAudio(new byte[16]));
     }
 
+    @Test
+    public void countCompleteTlvBytes_neverSplitsDescriptorMidLength() {
+        // Two descriptors: [tag=0x0A, len=4, 4 bytes] (6 bytes) + [tag=0x59, len=8, 8 bytes] (10 bytes)
+        byte[] desc = new byte[16];
+        desc[0] = 0x0A;
+        desc[1] = 4;
+        desc[6] = 0x59;
+        desc[7] = 8;
+
+        assertEquals(0, TsAudioRepackager.countCompleteTlvBytes(desc, 5));
+        assertEquals(6, TsAudioRepackager.countCompleteTlvBytes(desc, 6));
+        assertEquals(6, TsAudioRepackager.countCompleteTlvBytes(desc, 12));
+        assertEquals(16, TsAudioRepackager.countCompleteTlvBytes(desc, 120));
+        assertEquals(0, TsAudioRepackager.countCompleteTlvBytes(null, 120));
+    }
+
+    @Test
+    public void repackageAudio_skipsLeadingGarbageAndMasks33BitPts() {
+        byte[] adts = buildTwoAdtsFrames();
+        long pts33Bit = (1L << 33) - 10L;
+        byte[] rawTs = buildMixedTs(0x100, 0x101, 0x1B, TsAudioRepackager.STREAM_TYPE_AAC_ADTS, adts, pts33Bit);
+        byte[] withGarbage = new byte[rawTs.length + 17];
+        System.arraycopy(rawTs, 0, withGarbage, 17, rawTs.length);
+
+        TsAudioRepackager.RepackagedAudio res = TsAudioRepackager.repackageAudio(withGarbage);
+        assertNotNull(res);
+        assertEquals(TsAudioRepackager.OutputFormat.AAC_PACKED, res.format);
+        assertEquals(pts33Bit, res.pts90k);
+
+        byte[] id3 = TsAudioRepackager.buildId3PrivTimestamp(pts33Bit | (1L << 40));
+        long decodedPts = 0L;
+        int ptsOff = id3.length - 8;
+        for (int i = 0; i < 8; i++) {
+            decodedPts = (decodedPts << 8) | (id3[ptsOff + i] & 0xFFL);
+        }
+        assertEquals(pts33Bit, decodedPts);
+    }
+
+    @Test
+    public void buildAudioOnlyPmtPacket_preservesCompleteDescriptorsOnly() {
+        byte[] rawDesc = new byte[126];
+        // First descriptor: 60 bytes total (tag, len=58, body)
+        rawDesc[0] = 0x0A;
+        rawDesc[1] = 58;
+        // Second descriptor: 66 bytes total (would reach 126 > 120 limit, must be dropped cleanly)
+        rawDesc[60] = 0x0B;
+        rawDesc[61] = 64;
+
+        TsAudioRepackager.PmtInfo info = new TsAudioRepackager.PmtInfo(
+                0x1000, 1, 0x101, TsAudioRepackager.STREAM_TYPE_MP2_AUDIO, rawDesc);
+        byte[] pkt = TsAudioRepackager.buildAudioOnlyPmtPacket(info, 3);
+        assertEquals(188, pkt.length);
+        // es_info_length is at section bytes 15..16 -> packet offset 5 + 15 = 20..21
+        int esInfoLen = ((pkt[20] & 0x0F) << 8) | (pkt[21] & 0xFF);
+        assertEquals(60, esInfoLen);
+        assertEquals(3, pkt[3] & 0x0F);
+    }
+
+    @Test
+    public void repackageAac_withoutPts_fallsBackToAudioOnlyTsInsteadOfForgingZeroPts() {
+        byte[] adts = buildTwoAdtsFrames();
+        byte[] ts = buildMixedTs(0x100, 0x101, 0x1B, TsAudioRepackager.STREAM_TYPE_AAC_ADTS, adts, -1L);
+        TsAudioRepackager.RepackagedAudio res = TsAudioRepackager.repackageAudio(ts);
+        assertNotNull(res);
+        assertEquals(TsAudioRepackager.OutputFormat.TS_AUDIO_ONLY, res.format);
+        assertEquals(0x101, res.audioPid);
+        assertEquals(0, res.data.length % TsAudioRepackager.TS_PACKET_SIZE);
+    }
+
+    @Test
+    public void repackageAac_firstPesMissingPtsFollowedByPts_fallsBackToAudioOnlyTs() throws Exception {
+        byte[] adts = buildTwoAdtsFrames();
+        ByteArrayOutputStream ts = new ByteArrayOutputStream();
+        ts.write(TsAudioRepackager.buildPatPacket(1, 0x1000, 0));
+        ts.write(buildTwoStreamPmtPacket(0x1000, 1, 0x100, 0x1B, 0x101, TsAudioRepackager.STREAM_TYPE_AAC_ADTS));
+        ts.write(buildAudioPesTsPacket(0x101, adts, -1L));
+        ts.write(buildAudioPesTsPacket(0x101, adts, 90_000L * 5L));
+
+        TsAudioRepackager.RepackagedAudio res = TsAudioRepackager.repackageAudio(ts.toByteArray());
+        assertNotNull(res);
+        assertEquals(TsAudioRepackager.OutputFormat.TS_AUDIO_ONLY, res.format);
+    }
+
+    @Test
+    public void repackageAudio_rejectsRandomBytesWithOnlyTwoStraySyncBytes() {
+        byte[] junk = new byte[TsAudioRepackager.TS_PACKET_SIZE * 4];
+        junk[10] = 0x47;
+        junk[10 + TsAudioRepackager.TS_PACKET_SIZE] = 0x47;
+        assertNull(TsAudioRepackager.repackageAudio(junk));
+    }
+
     private static byte[] buildTwoAdtsFrames() {
         byte[] out = new byte[14];
         writeAdtsFrame(out, 0, 7);
@@ -195,18 +286,173 @@ public final class TsAudioRepackagerTest {
         pkt[pos++] = 0x00;
         pkt[pos++] = 0x01;
         pkt[pos++] = (byte) 0xC0; // audio stream id
-        int pesLen = 8 + audioPayload.length;
+        int pesLen = (pts90k >= 0L ? 8 : 3) + audioPayload.length;
         pkt[pos++] = (byte) ((pesLen >> 8) & 0xFF);
         pkt[pos++] = (byte) (pesLen & 0xFF);
         pkt[pos++] = (byte) 0x80;
-        pkt[pos++] = (byte) 0x80; // PTS flag = 1
-        pkt[pos++] = 0x05;        // header data len = 5
-        pkt[pos++] = (byte) (0x21 | (((pts90k >> 30) & 0x07) << 1));
-        pkt[pos++] = (byte) ((pts90k >> 22) & 0xFF);
-        pkt[pos++] = (byte) (0x01 | (((pts90k >> 15) & 0x7F) << 1));
-        pkt[pos++] = (byte) ((pts90k >> 7) & 0xFF);
-        pkt[pos++] = (byte) (0x01 | ((pts90k & 0x7F) << 1));
+        if (pts90k >= 0L) {
+            pkt[pos++] = (byte) 0x80; // PTS flag = 1
+            pkt[pos++] = 0x05;        // header data len = 5
+            pkt[pos++] = (byte) (0x21 | (((pts90k >> 30) & 0x07) << 1));
+            pkt[pos++] = (byte) ((pts90k >> 22) & 0xFF);
+            pkt[pos++] = (byte) (0x01 | (((pts90k >> 15) & 0x7F) << 1));
+            pkt[pos++] = (byte) ((pts90k >> 7) & 0xFF);
+            pkt[pos++] = (byte) (0x01 | ((pts90k & 0x7F) << 1));
+        } else {
+            pkt[pos++] = 0x00;        // no PTS/DTS
+            pkt[pos++] = 0x00;        // header data len = 0
+        }
         System.arraycopy(audioPayload, 0, pkt, pos, Math.min(audioPayload.length, 188 - pos));
+        return pkt;
+    }
+
+    @Test
+    public void inspectPatAndPmt_skipsCorruptSectionLengthAbove1021() {
+        byte[] badPat = new byte[188 * 3];
+        for (int p = 0; p < 3; p++) {
+            badPat[p * 188] = 0x47;
+        }
+        // PUSI on PID 0 with section_length = 0x0FFF (4095 > 1021)
+        badPat[1] = 0x40;
+        badPat[2] = 0x00;
+        badPat[3] = 0x10;
+        badPat[4] = 0x00; // pointer
+        badPat[5] = 0x00; // PAT table_id
+        badPat[6] = (byte) 0xBF;
+        badPat[7] = (byte) 0xFF;
+        assertEquals(null, TsAudioRepackager.inspectPatAndPmt(badPat, 0));
+    }
+
+    @Test
+    public void inspectPatAndPmt_mptsFallsBackToSecondProgramWithSupportedAudio() throws Exception {
+        byte[] adts = buildTwoAdtsFrames();
+        long pts90k = 90_000L * 42L;
+        ByteArrayOutputStream ts = new ByteArrayOutputStream();
+        // Multi-program PAT: program 1 -> PMT 0x1000 (video-only), program 2 -> PMT 0x1001 (HEVC + AAC-ADTS)
+        ts.write(buildMultiProgramPatPacket(new int[][] {{1, 0x1000}, {2, 0x1001}}));
+        ts.write(buildVideoOnlyPmtPacket(0x1000, 1, 0x100, 0x1B));
+        ts.write(buildTwoStreamPmtPacket(0x1001, 2, 0x200, 0x24, 0x201, TsAudioRepackager.STREAM_TYPE_AAC_ADTS));
+        ts.write(buildDummyVideoTsPacket(0x100));
+        ts.write(buildDummyVideoTsPacket(0x200));
+        ts.write(buildAudioPesTsPacket(0x201, adts, pts90k));
+
+        byte[] bytes = ts.toByteArray();
+        TsAudioRepackager.PmtInfo pmt = TsAudioRepackager.inspectPatAndPmt(bytes, 0);
+        assertNotNull("MPTS must scan past program 1 when program 1 has no audio PID", pmt);
+        assertEquals(2, pmt.programNumber);
+        assertEquals(0x1001, pmt.pmtPid);
+        assertEquals(0x201, pmt.audioPid);
+        assertEquals(TsAudioRepackager.STREAM_TYPE_AAC_ADTS, pmt.audioStreamType);
+
+        TsAudioRepackager.RepackagedAudio res = TsAudioRepackager.repackageAudio(bytes);
+        assertNotNull(res);
+        assertEquals(TsAudioRepackager.OutputFormat.AAC_PACKED, res.format);
+        assertEquals(0x201, res.audioPid);
+        assertEquals(pts90k, res.pts90k);
+    }
+
+    @Test
+    public void repackageAudio_supportsEac3StreamType0x87() {
+        byte[] eac3Payload = new byte[] {
+                0x0B, 0x77, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06,
+                0x07, 0x08, 0x09, 0x0A
+        };
+        byte[] ts = buildMixedTs(
+                0x100,
+                0x102,
+                0x24,
+                TsAudioRepackager.STREAM_TYPE_EAC3,
+                eac3Payload,
+                90_000L * 10L);
+
+        TsAudioRepackager.PmtInfo pmt = TsAudioRepackager.inspectPatAndPmt(ts, 0);
+        assertNotNull(pmt);
+        assertEquals(0x102, pmt.audioPid);
+        assertEquals(TsAudioRepackager.STREAM_TYPE_EAC3, pmt.audioStreamType);
+
+        TsAudioRepackager.RepackagedAudio res = TsAudioRepackager.repackageAudio(ts);
+        assertNotNull(res);
+        assertEquals(TsAudioRepackager.OutputFormat.TS_AUDIO_ONLY, res.format);
+        assertEquals(0x102, res.audioPid);
+        assertEquals(TsAudioRepackager.STREAM_TYPE_EAC3, res.streamType);
+
+        TsAudioRepackager.PmtInfo outPmt = TsAudioRepackager.inspectPatAndPmt(res.data, 0);
+        assertNotNull(outPmt);
+        assertEquals(0x102, outPmt.audioPid);
+        assertEquals(TsAudioRepackager.STREAM_TYPE_EAC3, outPmt.audioStreamType);
+    }
+
+    private static byte[] buildMultiProgramPatPacket(int[][] programs) {
+        int progBytes = programs.length * 4;
+        byte[] sec = new byte[8 + progBytes + 4];
+        sec[0] = 0x00;
+        int secLen = sec.length - 3;
+        sec[1] = (byte) (0xB0 | ((secLen >> 8) & 0x0F));
+        sec[2] = (byte) (secLen & 0xFF);
+        sec[3] = 0x00;
+        sec[4] = 0x01;
+        sec[5] = (byte) 0xC1;
+        sec[6] = 0x00;
+        sec[7] = 0x00;
+        int pos = 8;
+        for (int[] p : programs) {
+            sec[pos++] = (byte) ((p[0] >> 8) & 0xFF);
+            sec[pos++] = (byte) (p[0] & 0xFF);
+            sec[pos++] = (byte) (0xE0 | ((p[1] >> 8) & 0x1F));
+            sec[pos++] = (byte) (p[1] & 0xFF);
+        }
+        int crc = TsAudioRepackager.mpeg2Crc32(sec, 0, sec.length - 4);
+        sec[pos++] = (byte) ((crc >>> 24) & 0xFF);
+        sec[pos++] = (byte) ((crc >>> 16) & 0xFF);
+        sec[pos++] = (byte) ((crc >>> 8) & 0xFF);
+        sec[pos] = (byte) (crc & 0xFF);
+
+        byte[] pkt = new byte[188];
+        pkt[0] = 0x47;
+        pkt[1] = 0x40;
+        pkt[2] = 0x00;
+        pkt[3] = 0x10;
+        pkt[4] = 0x00;
+        System.arraycopy(sec, 0, pkt, 5, sec.length);
+        for (int i = 5 + sec.length; i < 188; i++) pkt[i] = (byte) 0xFF;
+        return pkt;
+    }
+
+    private static byte[] buildVideoOnlyPmtPacket(int pmtPid, int progNum, int videoPid, int videoType) {
+        byte[] sec = new byte[21]; // 3 hdr + 9 fixed + 5 videoES + 4 crc
+        int secLen = sec.length - 3;
+        sec[0] = 0x02;
+        sec[1] = (byte) (0xB0 | ((secLen >> 8) & 0x0F));
+        sec[2] = (byte) (secLen & 0xFF);
+        sec[3] = (byte) ((progNum >> 8) & 0xFF);
+        sec[4] = (byte) (progNum & 0xFF);
+        sec[5] = (byte) 0xC1;
+        sec[6] = 0x00;
+        sec[7] = 0x00;
+        sec[8] = (byte) (0xE0 | ((videoPid >> 8) & 0x1F));
+        sec[9] = (byte) (videoPid & 0xFF);
+        sec[10] = (byte) 0xF0;
+        sec[11] = 0x00;
+        sec[12] = (byte) (videoType & 0xFF);
+        sec[13] = (byte) (0xE0 | ((videoPid >> 8) & 0x1F));
+        sec[14] = (byte) (videoPid & 0xFF);
+        sec[15] = (byte) 0xF0;
+        sec[16] = 0x00;
+
+        int crc = TsAudioRepackager.mpeg2Crc32(sec, 0, sec.length - 4);
+        sec[17] = (byte) ((crc >>> 24) & 0xFF);
+        sec[18] = (byte) ((crc >>> 16) & 0xFF);
+        sec[19] = (byte) ((crc >>> 8) & 0xFF);
+        sec[20] = (byte) (crc & 0xFF);
+
+        byte[] pkt = new byte[188];
+        pkt[0] = 0x47;
+        pkt[1] = (byte) (0x40 | ((pmtPid >> 8) & 0x1F));
+        pkt[2] = (byte) (pmtPid & 0xFF);
+        pkt[3] = 0x10;
+        pkt[4] = 0x00;
+        System.arraycopy(sec, 0, pkt, 5, sec.length);
+        for (int i = 5 + sec.length; i < 188; i++) pkt[i] = (byte) 0xFF;
         return pkt;
     }
 }

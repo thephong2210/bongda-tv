@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/player_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#000000"
     android:focusable="true"
-    android:focusableInTouchMode="true">
+    android:focusableInTouchMode="true"
+    tools:ignore="MergeRootFrame">
 
     <SurfaceView
         android:id="@+id/player_surface"
@@ -38,13 +39,15 @@
                 android:layout_width="24dp"
                 android:layout_height="24dp"
                 android:layout_marginEnd="12dp"
+                android:importantForAccessibility="no"
                 android:indeterminateTint="@color/accent_green" />
 
             <TextView
                 android:id="@+id/txt_loading_status"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Đang kết nối Hình + Bình luận Tiếng Việt..."
+                android:accessibilityLiveRegion="polite"
+                android:text="@string/status_connecting_dual"
                 android:textColor="@color/text_primary"
                 android:textSize="15sp"
                 android:textStyle="bold" />
@@ -61,14 +64,14 @@
             <TextView
                 android:id="@+id/btn_error_retry"
                 android:layout_width="wrap_content"
-                android:layout_height="44dp"
+                android:layout_height="48dp"
                 android:layout_marginEnd="10dp"
                 android:background="@drawable/bg_cta_primary"
                 android:focusable="true"
                 android:focusableInTouchMode="true"
                 android:gravity="center"
                 android:paddingHorizontal="20dp"
-                android:text="Thử lại"
+                android:text="@string/btn_retry_short"
                 android:textColor="@color/text_primary"
                 android:textSize="13sp"
                 android:textStyle="bold" />
@@ -76,13 +79,13 @@
             <TextView
                 android:id="@+id/btn_error_switch"
                 android:layout_width="wrap_content"
-                android:layout_height="44dp"
+                android:layout_height="48dp"
                 android:background="@drawable/bg_cta_button"
                 android:focusable="true"
                 android:focusableInTouchMode="true"
                 android:gravity="center"
                 android:paddingHorizontal="20dp"
-                android:text="Đổi nguồn"
+                android:text="@string/btn_switch_source"
                 android:textColor="@color/text_primary"
                 android:textSize="13sp"
                 android:textStyle="bold" />
@@ -92,21 +95,21 @@
     <!-- Toggleable Live Broadcast Diagnostics ("Stats for Nerds") -->
     <LinearLayout
         android:id="@+id/stats_panel"
-        android:layout_width="320dp"
+        android:layout_width="344dp"
         android:layout_height="wrap_content"
         android:layout_gravity="top|start"
-        android:layout_marginStart="36dp"
-        android:layout_marginTop="100dp"
+        android:layout_marginStart="44dp"
+        android:layout_marginTop="88dp"
         android:background="@drawable/bg_hud_bar"
         android:orientation="vertical"
-        android:padding="14dp"
+        android:padding="12dp"
         android:visibility="gone">
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="6dp"
-            android:text="THÔNG SỐ PHÁT TRỰC TIẾP"
+            android:layout_marginBottom="4dp"
+            android:text="@string/label_stats_title"
             android:textColor="@color/accent_gold"
             android:textSize="11sp"
             android:textStyle="bold" />
@@ -116,9 +119,9 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:fontFeatureSettings="tnum"
-            android:lineSpacingExtra="4dp"
+            android:lineSpacingExtra="2dp"
             android:textColor="@color/text_secondary"
-            android:textSize="12sp"
+            android:textSize="11sp"
             android:typeface="monospace" />
     </LinearLayout>
 
@@ -128,8 +131,9 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|end"
-        android:layout_marginTop="28dp"
-        android:layout_marginEnd="36dp"
+        android:layout_marginTop="24dp"
+        android:layout_marginEnd="44dp"
+        android:accessibilityLiveRegion="polite"
         android:background="@drawable/bg_hud_bar"
         android:paddingHorizontal="18dp"
         android:paddingVertical="10dp"
@@ -143,11 +147,11 @@
         android:id="@+id/hud_overlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#6B020617"
+        android:background="@color/bg_scrim"
         android:clipChildren="false"
         android:clipToPadding="false"
-        android:paddingHorizontal="32dp"
-        android:paddingVertical="20dp"
+        android:paddingHorizontal="44dp"
+        android:paddingVertical="24dp"
         android:visibility="gone">
 
         <!-- Top Broadcast Bar -->
@@ -156,6 +160,7 @@
             android:layout_height="64dp"
             android:layout_gravity="top"
             android:background="@drawable/bg_hud_bar"
+            android:baselineAligned="false"
             android:clipChildren="false"
             android:clipToPadding="false"
             android:gravity="center_vertical"
@@ -168,7 +173,7 @@
                 android:layout_height="48dp"
                 android:layout_marginEnd="12dp"
                 android:background="@drawable/bg_cta_button"
-                android:contentDescription="Quay lại"
+                android:contentDescription="@string/btn_back"
                 android:focusable="true"
                 android:focusableInTouchMode="true"
                 android:gravity="center">
@@ -177,6 +182,7 @@
                     android:layout_width="20dp"
                     android:layout_height="20dp"
                     android:contentDescription="@null"
+                    android:importantForAccessibility="no"
                     android:src="@drawable/ic_back" />
             </LinearLayout>
 
@@ -198,7 +204,8 @@
                         android:layout_width="8dp"
                         android:layout_height="8dp"
                         android:layout_marginEnd="8dp"
-                        android:background="@drawable/bg_status_dot_ok" />
+                        android:background="@drawable/bg_status_dot_ok"
+                        android:importantForAccessibility="no" />
 
                     <TextView
                         android:id="@+id/hud_match_title"
@@ -221,6 +228,40 @@
                     android:textSize="12sp" />
             </LinearLayout>
 
+            <TextView
+                android:id="@+id/hud_txt_clock"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="12dp"
+                android:fontFeatureSettings="tnum"
+                android:text="@string/label_clock_placeholder"
+                android:textColor="@color/text_secondary"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:id="@+id/hud_btn_quality"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/bg_cta_button"
+                android:focusable="true"
+                android:focusableInTouchMode="true"
+                android:gravity="center"
+                android:orientation="horizontal"
+                android:paddingHorizontal="12dp">
+
+                <TextView
+                    android:id="@+id/hud_txt_quality"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:maxLines="1"
+                    android:text="@string/btn_quality_auto"
+                    android:textColor="@color/accent_gold"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
             <LinearLayout
                 android:id="@+id/hud_btn_aspect"
                 android:layout_width="wrap_content"
@@ -238,6 +279,7 @@
                     android:layout_height="17dp"
                     android:layout_marginEnd="6dp"
                     android:contentDescription="@null"
+                    android:importantForAccessibility="no"
                     android:src="@drawable/ic_aspect" />
 
                 <TextView
@@ -245,7 +287,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:maxLines="1"
-                    android:text="Vừa khung"
+                    android:text="@string/btn_aspect_fit"
                     android:textColor="@color/text_primary"
                     android:textSize="13sp"
                     android:textStyle="bold" />
@@ -257,6 +299,7 @@
                 android:layout_height="48dp"
                 android:layout_marginEnd="8dp"
                 android:background="@drawable/bg_cta_button"
+                android:contentDescription="@string/cd_hud_stats"
                 android:focusable="true"
                 android:focusableInTouchMode="true"
                 android:gravity="center"
@@ -268,13 +311,14 @@
                     android:layout_height="17dp"
                     android:layout_marginEnd="6dp"
                     android:contentDescription="@null"
+                    android:importantForAccessibility="no"
                     android:src="@drawable/ic_stats" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:maxLines="1"
-                    android:text="Thông số"
+                    android:text="@string/btn_stats"
                     android:textColor="@color/text_primary"
                     android:textSize="13sp"
                     android:textStyle="bold" />
@@ -285,6 +329,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="48dp"
                 android:background="@drawable/bg_cta_button"
+                android:contentDescription="@string/cd_hud_reload"
                 android:focusable="true"
                 android:focusableInTouchMode="true"
                 android:gravity="center"
@@ -296,13 +341,14 @@
                     android:layout_height="17dp"
                     android:layout_marginEnd="6dp"
                     android:contentDescription="@null"
+                    android:importantForAccessibility="no"
                     android:src="@drawable/ic_refresh" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:maxLines="1"
-                    android:text="Tải lại"
+                    android:text="@string/btn_reload"
                     android:textColor="@color/text_primary"
                     android:textSize="13sp"
                     android:textStyle="bold" />
@@ -325,7 +371,7 @@
             <!-- Sync Meter & Precision Controls -->
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="44dp"
+                android:layout_height="48dp"
                 android:clipChildren="false"
                 android:clipToPadding="false"
                 android:gravity="center_vertical"
@@ -336,12 +382,13 @@
                     android:layout_height="18dp"
                     android:layout_marginEnd="8dp"
                     android:contentDescription="@null"
+                    android:importantForAccessibility="no"
                     android:src="@drawable/ic_sync" />
 
                 <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginEnd="14dp"
+                    android:layout_marginEnd="10dp"
                     android:layout_weight="1"
                     android:orientation="vertical">
 
@@ -351,7 +398,7 @@
                         android:layout_height="wrap_content"
                         android:ellipsize="end"
                         android:maxLines="1"
-                        android:text="Đồng bộ BLV: 0.0s"
+                        android:text="@string/label_sync_zero"
                         android:textColor="@color/accent_green"
                         android:textSize="13sp"
                         android:textStyle="bold" />
@@ -362,14 +409,15 @@
                         android:layout_width="match_parent"
                         android:layout_height="6dp"
                         android:layout_marginTop="4dp"
-                        android:background="@drawable/bg_meter_track">
+                        android:background="@drawable/bg_meter_track"
+                        android:importantForAccessibility="no">
 
                         <View
+                            android:id="@+id/sync_meter_zero_tick"
                             android:layout_width="2dp"
                             android:layout_height="6dp"
                             android:layout_gravity="start"
-                            android:background="#66FFFFFF"
-                            android:id="@+id/sync_meter_zero_tick" />
+                            android:background="@color/meter_zero_tick" />
 
                         <View
                             android:id="@+id/sync_meter_thumb"
@@ -383,14 +431,17 @@
                 <TextView
                     android:id="@+id/hud_btn_sync_m5"
                     android:layout_width="wrap_content"
-                    android:layout_height="44dp"
-                    android:layout_marginEnd="6dp"
+                    android:layout_height="48dp"
+                    android:layout_marginEnd="8dp"
                     android:background="@drawable/bg_cta_button"
+                    android:contentDescription="@string/cd_hud_sync_m5"
                     android:focusable="true"
                     android:focusableInTouchMode="true"
                     android:gravity="center"
-                    android:paddingHorizontal="12dp"
-                    android:text="-5s"
+                    android:maxLines="1"
+                    android:minWidth="48dp"
+                    android:paddingHorizontal="8dp"
+                    android:text="@string/label_sync_m5"
                     android:textColor="@color/text_primary"
                     android:textSize="13sp"
                     android:textStyle="bold" />
@@ -398,14 +449,17 @@
                 <TextView
                     android:id="@+id/hud_btn_sync_m1"
                     android:layout_width="wrap_content"
-                    android:layout_height="44dp"
-                    android:layout_marginEnd="6dp"
+                    android:layout_height="48dp"
+                    android:layout_marginEnd="8dp"
                     android:background="@drawable/bg_cta_button"
+                    android:contentDescription="@string/cd_hud_sync_m1"
                     android:focusable="true"
                     android:focusableInTouchMode="true"
                     android:gravity="center"
-                    android:paddingHorizontal="12dp"
-                    android:text="-1s"
+                    android:maxLines="1"
+                    android:minWidth="48dp"
+                    android:paddingHorizontal="8dp"
+                    android:text="@string/label_sync_m1"
                     android:textColor="@color/text_primary"
                     android:textSize="13sp"
                     android:textStyle="bold" />
@@ -413,14 +467,17 @@
                 <TextView
                     android:id="@+id/hud_btn_sync_m250"
                     android:layout_width="wrap_content"
-                    android:layout_height="44dp"
-                    android:layout_marginEnd="6dp"
+                    android:layout_height="48dp"
+                    android:layout_marginEnd="8dp"
                     android:background="@drawable/bg_cta_button"
+                    android:contentDescription="@string/cd_hud_sync_m250"
                     android:focusable="true"
                     android:focusableInTouchMode="true"
                     android:gravity="center"
-                    android:paddingHorizontal="10dp"
-                    android:text="-0.25s"
+                    android:maxLines="1"
+                    android:minWidth="48dp"
+                    android:paddingHorizontal="6dp"
+                    android:text="@string/label_sync_m250"
                     android:textColor="@color/text_primary"
                     android:textSize="12sp"
                     android:textStyle="bold" />
@@ -428,14 +485,17 @@
                 <TextView
                     android:id="@+id/hud_btn_sync_reset"
                     android:layout_width="wrap_content"
-                    android:layout_height="44dp"
-                    android:layout_marginEnd="6dp"
+                    android:layout_height="48dp"
+                    android:layout_marginEnd="8dp"
                     android:background="@drawable/bg_cta_button"
+                    android:contentDescription="@string/cd_hud_sync_reset"
                     android:focusable="true"
                     android:focusableInTouchMode="true"
                     android:gravity="center"
-                    android:paddingHorizontal="12dp"
-                    android:text="0s"
+                    android:maxLines="1"
+                    android:minWidth="48dp"
+                    android:paddingHorizontal="8dp"
+                    android:text="@string/label_sync_reset"
                     android:textColor="@color/text_primary"
                     android:textSize="13sp"
                     android:textStyle="bold" />
@@ -443,14 +503,17 @@
                 <TextView
                     android:id="@+id/hud_btn_sync_p250"
                     android:layout_width="wrap_content"
-                    android:layout_height="44dp"
-                    android:layout_marginEnd="6dp"
+                    android:layout_height="48dp"
+                    android:layout_marginEnd="8dp"
                     android:background="@drawable/bg_cta_button"
+                    android:contentDescription="@string/cd_hud_sync_p250"
                     android:focusable="true"
                     android:focusableInTouchMode="true"
                     android:gravity="center"
-                    android:paddingHorizontal="10dp"
-                    android:text="+0.25s"
+                    android:maxLines="1"
+                    android:minWidth="48dp"
+                    android:paddingHorizontal="6dp"
+                    android:text="@string/label_sync_p250"
                     android:textColor="@color/text_primary"
                     android:textSize="12sp"
                     android:textStyle="bold" />
@@ -458,14 +521,17 @@
                 <TextView
                     android:id="@+id/hud_btn_sync_p1"
                     android:layout_width="wrap_content"
-                    android:layout_height="44dp"
-                    android:layout_marginEnd="6dp"
+                    android:layout_height="48dp"
+                    android:layout_marginEnd="8dp"
                     android:background="@drawable/bg_cta_button"
+                    android:contentDescription="@string/cd_hud_sync_p1"
                     android:focusable="true"
                     android:focusableInTouchMode="true"
                     android:gravity="center"
-                    android:paddingHorizontal="12dp"
-                    android:text="+1s"
+                    android:maxLines="1"
+                    android:minWidth="48dp"
+                    android:paddingHorizontal="8dp"
+                    android:text="@string/label_sync_p1"
                     android:textColor="@color/text_primary"
                     android:textSize="13sp"
                     android:textStyle="bold" />
@@ -473,14 +539,17 @@
                 <TextView
                     android:id="@+id/hud_btn_sync_p5"
                     android:layout_width="wrap_content"
-                    android:layout_height="44dp"
-                    android:layout_marginEnd="6dp"
+                    android:layout_height="48dp"
+                    android:layout_marginEnd="8dp"
                     android:background="@drawable/bg_cta_button"
+                    android:contentDescription="@string/cd_hud_sync_p5"
                     android:focusable="true"
                     android:focusableInTouchMode="true"
                     android:gravity="center"
-                    android:paddingHorizontal="12dp"
-                    android:text="+5s"
+                    android:maxLines="1"
+                    android:minWidth="48dp"
+                    android:paddingHorizontal="8dp"
+                    android:text="@string/label_sync_p5"
                     android:textColor="@color/text_primary"
                     android:textSize="13sp"
                     android:textStyle="bold" />
@@ -488,25 +557,30 @@
                 <LinearLayout
                     android:id="@+id/hud_btn_live_edge"
                     android:layout_width="wrap_content"
-                    android:layout_height="44dp"
+                    android:layout_height="48dp"
                     android:background="@drawable/bg_cta_button"
+                    android:contentDescription="@string/cd_hud_live_edge"
                     android:focusable="true"
                     android:focusableInTouchMode="true"
                     android:gravity="center"
+                    android:minWidth="48dp"
                     android:orientation="horizontal"
-                    android:paddingHorizontal="12dp">
+                    android:paddingHorizontal="10dp">
 
                     <ImageView
                         android:layout_width="15dp"
                         android:layout_height="15dp"
                         android:layout_marginEnd="5dp"
                         android:contentDescription="@null"
+                        android:importantForAccessibility="no"
                         android:src="@drawable/ic_bolt" />
 
                     <TextView
+                        android:id="@+id/hud_txt_live_edge"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Về LIVE"
+                        android:maxLines="1"
+                        android:text="@string/btn_live_edge"
                         android:textColor="@color/text_primary"
                         android:textSize="12sp"
                         android:textStyle="bold" />
@@ -518,6 +592,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="48dp"
                 android:layout_marginTop="10dp"
+                android:baselineAligned="false"
                 android:clipChildren="false"
                 android:clipToPadding="false"
                 android:gravity="center_vertical"
@@ -541,6 +616,7 @@
                         android:layout_height="17dp"
                         android:layout_marginEnd="6dp"
                         android:contentDescription="@null"
+                        android:importantForAccessibility="no"
                         android:src="@drawable/ic_pause" />
 
                     <TextView
@@ -548,7 +624,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:maxLines="1"
-                        android:text="Tạm dừng"
+                        android:text="@string/btn_pause"
                         android:textColor="@color/text_primary"
                         android:textSize="13sp"
                         android:textStyle="bold" />
@@ -572,6 +648,7 @@
                         android:layout_height="17dp"
                         android:layout_marginEnd="6dp"
                         android:contentDescription="@null"
+                        android:importantForAccessibility="no"
                         android:src="@drawable/ic_tv" />
 
                     <TextView
@@ -580,7 +657,7 @@
                         android:layout_height="wrap_content"
                         android:ellipsize="end"
                         android:maxLines="1"
-                        android:text="Đổi luồng hình"
+                        android:text="@string/btn_pick_video_default"
                         android:textColor="@color/text_primary"
                         android:textSize="13sp"
                         android:textStyle="bold" />
@@ -604,6 +681,7 @@
                         android:layout_height="17dp"
                         android:layout_marginEnd="6dp"
                         android:contentDescription="@null"
+                        android:importantForAccessibility="no"
                         android:src="@drawable/ic_mic" />
 
                     <TextView
@@ -612,7 +690,7 @@
                         android:layout_height="wrap_content"
                         android:ellipsize="end"
                         android:maxLines="1"
-                        android:text="Đổi BLV"
+                        android:text="@string/btn_pick_blv_default"
                         android:textColor="@color/text_primary"
                         android:textSize="13sp"
                         android:textStyle="bold" />
@@ -635,6 +713,7 @@
                         android:layout_height="17dp"
                         android:layout_marginEnd="6dp"
                         android:contentDescription="@null"
+                        android:importantForAccessibility="no"
                         android:src="@drawable/ic_volume" />
 
                     <TextView
@@ -642,7 +721,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:maxLines="1"
-                        android:text="Sân: 15%"
+                        android:text="@string/label_stadium_vol_default"
                         android:textColor="@color/text_primary"
                         android:textSize="13sp"
                         android:textStyle="bold" />
@@ -665,7 +744,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:maxLines="1"
-                        android:text="BLV: 100%"
+                        android:text="@string/label_blv_vol_default"
                         android:textColor="@color/text_primary"
                         android:textSize="13sp"
                         android:textStyle="bold" />
@@ -676,6 +755,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="48dp"
                     android:background="@drawable/bg_cta_button"
+                    android:contentDescription="@string/cd_hud_switch_match"
                     android:focusable="true"
                     android:focusableInTouchMode="true"
                     android:gravity="center"
@@ -687,13 +767,15 @@
                         android:layout_height="17dp"
                         android:layout_marginEnd="6dp"
                         android:contentDescription="@null"
+                        android:importantForAccessibility="no"
                         android:src="@drawable/ic_list" />
 
                     <TextView
+                        android:id="@+id/hud_txt_switch_match"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:maxLines="1"
-                        android:text="Trận khác"
+                        android:text="@string/btn_switch_match"
                         android:textColor="@color/text_primary"
                         android:textSize="13sp"
                         android:textStyle="bold" />
@@ -702,11 +784,14 @@
 
             <!-- Subtle Key-Hints Strip -->
             <TextView
+                android:id="@+id/hud_txt_hints"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
+                android:ellipsize="end"
                 android:gravity="center"
-                android:text="OK: Tạm dừng   ·   Trái/Phải: Chỉnh BLV ±1s   ·   CH+/CH-: ±5s   ·   Lên/Xuống: Điều khiển   ·   BACK: Đóng"
+                android:maxLines="1"
+                android:text="@string/label_hud_hints"
                 android:textColor="@color/text_muted"
                 android:textSize="11sp" />
         </LinearLayout>

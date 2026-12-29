@@ -11,6 +11,8 @@
     </style>
 
     <style name="Theme.BongDaTV.Fullscreen" parent="Theme.BongDaTV">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:colorBackground">@android:color/black</item>
         <item name="android:keepScreenOn">true</item>
     </style>
 </resources>

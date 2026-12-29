@@ -3,6 +3,7 @@ package com.bongda.tv.proxy;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -25,6 +26,7 @@ public final class TsAudioRepackager {
     public static final int STREAM_TYPE_AAC_ADTS = 0x0F;
     public static final int STREAM_TYPE_AAC_LATM = 0x11;
     public static final int STREAM_TYPE_AC3 = 0x81;
+    public static final int STREAM_TYPE_EAC3 = 0x87;
 
     private static final byte[] ID3_PRIV_OWNER =
             "com.apple.streaming.transportStreamTimestamp\0".getBytes(StandardCharsets.US_ASCII);
@@ -90,11 +92,11 @@ public final class TsAudioRepackager {
 
         if (pmt.audioStreamType == STREAM_TYPE_AAC_ADTS) {
             PesExtractResult extracted = extractAudioPesPayloads(tsBytes, offset, pmt.audioPid);
-            if (extracted != null && extracted.payload.length >= 7) {
+            if (extracted != null && extracted.payload.length >= 7 && extracted.firstPts90k >= 0L) {
                 int adtsStart = findFirstAdtsSync(extracted.payload);
                 if (adtsStart >= 0) {
                     int adtsLen = extracted.payload.length - adtsStart;
-                    long pts = extracted.firstPts90k >= 0L ? extracted.firstPts90k : 0L;
+                    long pts = extracted.firstPts90k;
                     byte[] id3 = buildId3PrivTimestamp(pts);
                     byte[] out = new byte[id3.length + adtsLen];
                     System.arraycopy(id3, 0, out, 0, id3.length);
@@ -113,12 +115,17 @@ public final class TsAudioRepackager {
     }
 
     public static PmtInfo inspectPatAndPmt(byte[] tsBytes, int startOffset) {
-        int[] patRes = findProgramPmtFromPat(tsBytes, startOffset);
-        if (patRes == null) {
-            return null;
+        List<int[]> programs = findAllProgramPmtsFromPat(tsBytes, startOffset);
+        for (int[] patRes : programs) {
+            PmtInfo info = parsePmtForProgram(tsBytes, startOffset, patRes[0], patRes[1]);
+            if (info != null) {
+                return info;
+            }
         }
-        int programNum = patRes[0];
-        int pmtPid = patRes[1];
+        return null;
+    }
+
+    private static PmtInfo parsePmtForProgram(byte[] tsBytes, int startOffset, int programNum, int pmtPid) {
         byte[] pmtSection = collectPsiSection(tsBytes, startOffset, pmtPid, 0x02);
         if (pmtSection == null || pmtSection.length < 16) {
             return null;
@@ -169,33 +176,36 @@ public final class TsAudioRepackager {
                 || st == STREAM_TYPE_AAC_LATM
                 || st == STREAM_TYPE_MP1_AUDIO
                 || st == STREAM_TYPE_MP2_AUDIO
-                || st == STREAM_TYPE_AC3;
+                || st == STREAM_TYPE_AC3
+                || st == STREAM_TYPE_EAC3;
     }
 
     private static int audioPreferenceRank(int st) {
-        if (st == STREAM_TYPE_AAC_ADTS) return 5;
-        if (st == STREAM_TYPE_AAC_LATM) return 4;
-        if (st == STREAM_TYPE_MP2_AUDIO) return 3;
-        if (st == STREAM_TYPE_MP1_AUDIO) return 2;
+        if (st == STREAM_TYPE_AAC_ADTS) return 6;
+        if (st == STREAM_TYPE_AAC_LATM) return 5;
+        if (st == STREAM_TYPE_MP2_AUDIO) return 4;
+        if (st == STREAM_TYPE_MP1_AUDIO) return 3;
+        if (st == STREAM_TYPE_EAC3) return 2;
         if (st == STREAM_TYPE_AC3) return 1;
         return 0;
     }
 
-    private static int[] findProgramPmtFromPat(byte[] tsBytes, int startOffset) {
+    private static List<int[]> findAllProgramPmtsFromPat(byte[] tsBytes, int startOffset) {
         byte[] pat = collectPsiSection(tsBytes, startOffset, 0x0000, 0x00);
         if (pat == null || pat.length < 12) {
-            return null;
+            return Collections.emptyList();
         }
         int sectionLength = ((pat[1] & 0x0F) << 8) | (pat[2] & 0xFF);
         int sectionEnd = Math.min(pat.length, 3 + sectionLength) - 4;
+        List<int[]> programs = new ArrayList<>();
         for (int pos = 8; pos + 4 <= sectionEnd; pos += 4) {
             int progNum = ((pat[pos] & 0xFF) << 8) | (pat[pos + 1] & 0xFF);
             int pid = ((pat[pos + 2] & 0x1F) << 8) | (pat[pos + 3] & 0xFF);
             if (progNum != 0 && pid > 0) {
-                return new int[] {progNum, pid};
+                programs.add(new int[] {progNum, pid});
             }
         }
-        return null;
+        return programs;
     }
 
     private static byte[] collectPsiSection(byte[] tsBytes, int startOffset, int targetPid, int expectedTableId) {
@@ -224,9 +234,16 @@ public final class TsAudioRepackager {
                 }
                 int tableId = tsBytes[secStart] & 0xFF;
                 if (tableId != expectedTableId) {
+                    secBuf = null;
+                    expectedTotal = -1;
                     continue;
                 }
                 int secLen = ((tsBytes[secStart + 1] & 0x0F) << 8) | (tsBytes[secStart + 2] & 0xFF);
+                if (secLen < 9 || secLen > 1021) {
+                    secBuf = null;
+                    expectedTotal = -1;
+                    continue;
+                }
                 expectedTotal = 3 + secLen;
                 secBuf = new ByteArrayOutputStream(expectedTotal);
                 int avail = Math.min(limit - secStart, expectedTotal);
@@ -262,6 +279,8 @@ public final class TsAudioRepackager {
         ByteArrayOutputStream pesBuf = new ByteArrayOutputStream(8192);
         ByteArrayOutputStream outAudio = new ByteArrayOutputStream(Math.max(4096, tsBytes.length / 4));
         long firstPts = -1L;
+        boolean sawAudioPayload = false;
+        boolean firstPayloadMissingPts = false;
 
         for (int i = startOffset; i + TS_PACKET_SIZE <= tsBytes.length; i += TS_PACKET_SIZE) {
             if ((tsBytes[i] & 0xFF) != 0x47) {
@@ -278,9 +297,15 @@ public final class TsAudioRepackager {
             boolean pusi = (tsBytes[i + 1] & 0x40) != 0;
             int chunkLen = (i + TS_PACKET_SIZE) - payloadStart;
             if (pusi && pesBuf.size() > 0) {
+                int before = outAudio.size();
                 long pts = flushPesPacket(pesBuf.toByteArray(), outAudio);
-                if (firstPts < 0L && pts >= 0L) {
-                    firstPts = pts;
+                if (!sawAudioPayload && outAudio.size() > before) {
+                    sawAudioPayload = true;
+                    if (pts < 0L) {
+                        firstPayloadMissingPts = true;
+                    } else {
+                        firstPts = pts;
+                    }
                 }
                 pesBuf.reset();
             }
@@ -289,12 +314,17 @@ public final class TsAudioRepackager {
             }
         }
         if (pesBuf.size() > 0) {
+            int before = outAudio.size();
             long pts = flushPesPacket(pesBuf.toByteArray(), outAudio);
-            if (firstPts < 0L && pts >= 0L) {
-                firstPts = pts;
+            if (!sawAudioPayload && outAudio.size() > before) {
+                if (pts < 0L) {
+                    firstPayloadMissingPts = true;
+                } else {
+                    firstPts = pts;
+                }
             }
         }
-        return new PesExtractResult(outAudio.toByteArray(), firstPts);
+        return new PesExtractResult(outAudio.toByteArray(), firstPayloadMissingPts ? -1L : firstPts);
     }
 
     private static long flushPesPacket(byte[] pes, ByteArrayOutputStream outAudio) {
@@ -442,7 +472,8 @@ public final class TsAudioRepackager {
     }
 
     public static byte[] buildAudioOnlyPmtPacket(PmtInfo pmt, int continuityCounter) {
-        int esLen = 5 + Math.min(pmt.esDescriptors.length, 120);
+        int descLen = countCompleteTlvBytes(pmt.esDescriptors, 120);
+        int esLen = 5 + descLen;
         int bodyLen = 12 + esLen + 4; // 3 hdr + 9 pmt_fixed + esLen + 4 crc
         byte[] sec = new byte[bodyLen];
         int secLen = bodyLen - 3;
@@ -459,7 +490,6 @@ public final class TsAudioRepackager {
         sec[10] = (byte) 0xF0;
         sec[11] = 0x00; // program_info_length = 0
 
-        int descLen = esLen - 5;
         sec[12] = (byte) (pmt.audioStreamType & 0xFF);
         sec[13] = (byte) (0xE0 | ((pmt.audioPid >> 8) & 0x1F));
         sec[14] = (byte) (pmt.audioPid & 0xFF);
@@ -472,6 +502,27 @@ public final class TsAudioRepackager {
         int crc = mpeg2Crc32(sec, 0, sec.length - 4);
         writeInt32(sec, sec.length - 4, crc);
         return wrapSinglePsiPacket(pmt.pmtPid, continuityCounter, sec);
+    }
+
+    /**
+     * Returns the largest prefix length &lt;= {@code maxBytes} consisting solely of complete
+     * ISO/IEC 13818-1 TLV descriptors ({@code tag(1) + length(1) + payload(length)}).
+     */
+    static int countCompleteTlvBytes(byte[] descriptors, int maxBytes) {
+        if (descriptors == null || descriptors.length == 0 || maxBytes <= 0) {
+            return 0;
+        }
+        int limit = Math.min(descriptors.length, maxBytes);
+        int pos = 0;
+        while (pos + 2 <= limit) {
+            int len = descriptors[pos + 1] & 0xFF;
+            int next = pos + 2 + len;
+            if (next > limit) {
+                break;
+            }
+            pos = next;
+        }
+        return pos;
     }
 
     private static byte[] wrapSinglePsiPacket(int pid, int cc, byte[] section) {
@@ -516,7 +567,11 @@ public final class TsAudioRepackager {
         int maxProbe = Math.min(tsBytes.length - TS_PACKET_SIZE, TS_PACKET_SIZE * 2);
         for (int off = 0; off <= maxProbe; off++) {
             if ((tsBytes[off] & 0xFF) == 0x47) {
-                if (off + TS_PACKET_SIZE >= tsBytes.length || (tsBytes[off + TS_PACKET_SIZE] & 0xFF) == 0x47) {
+                boolean secondOk = off + TS_PACKET_SIZE >= tsBytes.length
+                        || (tsBytes[off + TS_PACKET_SIZE] & 0xFF) == 0x47;
+                boolean thirdOk = off + (TS_PACKET_SIZE * 2) >= tsBytes.length
+                        || (tsBytes[off + (TS_PACKET_SIZE * 2)] & 0xFF) == 0x47;
+                if (secondOk && thirdOk) {
                     return off;
                 }
             }

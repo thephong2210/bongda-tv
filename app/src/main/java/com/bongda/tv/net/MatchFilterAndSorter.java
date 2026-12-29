@@ -3,6 +3,7 @@ package com.bongda.tv.net;
 import com.bongda.tv.model.FootballMatch;
 import com.bongda.tv.model.StreamSource;
 
+import java.text.Normalizer;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -136,14 +137,63 @@ public final class MatchFilterAndSorter {
 
     public static String shortenLeagueLabel(String leagueName) {
         if (leagueName == null) return "";
-        String s = leagueName.trim();
-        s = s.replaceFirst("(?i)^Giải vô địch quốc gia\\s+", "VĐQG ");
-        s = s.replaceFirst("(?i)^Giải bóng đá\\s+", "");
-        s = s.replaceFirst("(?i)^VĐQG Việt Nam$", "V-League");
-        if (s.length() > 24) {
-            return s.substring(0, 22).trim() + "…";
+        String s = Normalizer.normalize(leagueName, Normalizer.Form.NFC)
+                .replaceAll("[\\s\\p{Z}]+", " ")
+                .trim();
+        if (s.isEmpty()) return "";
+        String low = MatchRepository.normalizeBasic(s);
+        if (low.contains("afc") && low.contains("champions")) return "AFC Champions";
+        if (low.contains("uefa champions") || low.contains("cup c1")) return "Cúp C1";
+        if (low.contains("europa league") || low.contains("cup c2")) return "Cúp C2";
+        if (low.contains("conference league")) return "Cúp C3";
+        if (low.contains("ngoai hang anh") || low.contains("premier league")) return "Ngoại hạng Anh";
+        if (low.contains("la liga")) return "La Liga";
+        if (low.contains("serie a")) return "Serie A";
+        if (low.contains("bundesliga")) return "Bundesliga";
+        if (low.contains("ligue 1")) return "Ligue 1";
+        if (low.contains("v-league") || low.contains("v.league")
+                || low.contains("vdqg viet nam") || low.contains("vo dich quoc gia viet nam")) {
+            return "V-League";
+        }
+        s = s.replaceFirst("(?iu)^Giải\\s+bóng\\s+đá\\s+vô\\s+địch\\s+quốc\\s+gia\\s+", "VĐQG ");
+        s = s.replaceFirst("(?iu)^Giải\\s+vô\\s+địch\\s+quốc\\s+gia\\s+", "VĐQG ");
+        s = s.replaceFirst("(?iu)^Giải\\s+vô\\s+địch\\s+bóng\\s+đá\\s+", "");
+        s = s.replaceFirst("(?iu)^Giải\\s+bóng\\s+đá\\s+", "");
+        s = s.replaceFirst("(?iu)^Giải\\s+vô\\s+địch\\s+", "");
+        s = s.replaceFirst("(?iu)^Giải\\s+(?!đấu(?:[^\\p{L}\\p{N}]|$))", "");
+        s = s.trim();
+        if (s.length() > 22) {
+            s = s.replaceFirst("(?iu)^Cúp\\s+quốc\\s+gia\\s+", "Cúp QG ");
+        }
+        if (!s.isEmpty()) {
+            s = s.substring(0, 1).toUpperCase(new Locale("vi", "VN")) + s.substring(1);
+        }
+        if (s.length() > 22) {
+            int cut = s.lastIndexOf(' ', 21);
+            if (cut >= 10) {
+                return s.substring(0, cut).trim() + "…";
+            }
+            return s.substring(0, 21).trim() + "…";
         }
         return s;
+    }
+
+    public static boolean shouldShowHtScore(FootballMatch match) {
+        if (match == null) return false;
+        if (!match.live && !match.ended) return false;
+        if (match.htScoreText == null || match.htScoreText.trim().isEmpty()) return false;
+        String status = match.statusLabel == null ? "" : match.statusLabel.trim();
+        return !"H1".equalsIgnoreCase(status);
+    }
+
+    public static String formatAgeLabel(long fetchedAtMs, long nowEpochMs) {
+        if (fetchedAtMs <= 0L) return "";
+        long diffSec = Math.max(0L, (nowEpochMs - fetchedAtMs) / 1000L);
+        if (diffSec < 60L) return "Vừa xong";
+        long mins = diffSec / 60L;
+        if (mins < 60L) return mins + "p trước";
+        long hrs = mins / 60L;
+        return hrs + "g trước";
     }
 
     public static String formatKickoffCountdown(long kickoffEpochMs, long nowEpochMs) {

@@ -12,13 +12,30 @@ public final class SyncPrefsStore {
     private static final String KEY_STADIUM_VOL = "stadium_vol_pct";
     private static final String KEY_BLV_VOL = "blv_vol_pct";
     private static final String KEY_OFFSET_PREFIX = "offset_";
+    private static final String KEY_OFFSET_V2_PREFIX = "offset2_";
     private static final String KEY_ASPECT_MODE = "aspect_mode";
+    private static final String KEY_MAX_QUALITY_MODE = "max_quality_mode";
 
     public static final int ASPECT_FIT = 0;
     public static final int ASPECT_FILL = 1;
     public static final int ASPECT_ZOOM = 2;
 
     private SyncPrefsStore() {}
+
+    public static int getMaxQualityMode(Context ctx) {
+        if (ctx == null) return VideoQualityPolicy.MODE_AUTO;
+        int m = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getInt(KEY_MAX_QUALITY_MODE, VideoQualityPolicy.MODE_AUTO);
+        return VideoQualityPolicy.normalizeMode(m);
+    }
+
+    public static void setMaxQualityMode(Context ctx, int mode) {
+        if (ctx == null) return;
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putInt(KEY_MAX_QUALITY_MODE, VideoQualityPolicy.normalizeMode(mode))
+                .apply();
+    }
 
     public static int getAspectMode(Context ctx) {
         if (ctx == null) return ASPECT_FIT;
@@ -63,17 +80,33 @@ public final class SyncPrefsStore {
 
     public static long getSavedOffsetMs(Context ctx, String videoKey, String commentaryKey) {
         if (ctx == null) return 0L;
-        String k = buildPairKey(videoKey, commentaryKey);
-        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(k, 0L);
+        SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String k = buildPairKeyV2(videoKey, commentaryKey);
+        if (sp.contains(k)) {
+            return sp.getLong(k, 0L);
+        }
+        return sp.getLong(buildLegacyPairKey(videoKey, commentaryKey), 0L);
     }
 
     public static void saveOffsetMs(Context ctx, String videoKey, String commentaryKey, long offsetMs) {
         if (ctx == null) return;
-        String k = buildPairKey(videoKey, commentaryKey);
+        String k = buildPairKeyV2(videoKey, commentaryKey);
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong(k, offsetMs).apply();
     }
 
-    private static String buildPairKey(String videoKey, String commentaryKey) {
+    private static String buildPairKeyV2(String videoKey, String commentaryKey) {
+        String v = videoKey != null ? videoKey : "v";
+        String c = commentaryKey != null ? commentaryKey : "c";
+        String combined = v + "|" + c;
+        long h = 0xcbf29ce484222325L;
+        for (int i = 0; i < combined.length(); i++) {
+            h ^= combined.charAt(i);
+            h *= 0x100000001b3L;
+        }
+        return KEY_OFFSET_V2_PREFIX + Long.toHexString(h);
+    }
+
+    private static String buildLegacyPairKey(String videoKey, String commentaryKey) {
         String v = videoKey != null ? videoKey : "v";
         String c = commentaryKey != null ? commentaryKey : "c";
         return KEY_OFFSET_PREFIX + (v + "|" + c).hashCode();

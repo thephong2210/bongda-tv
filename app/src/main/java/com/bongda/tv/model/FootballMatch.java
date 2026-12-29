@@ -3,7 +3,9 @@ package com.bongda.tv.model;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Football fixture / live match aggregating HD video feeds and Vietnamese commentary streams
@@ -100,42 +102,101 @@ public final class FootballMatch implements Serializable {
     }
 
     public boolean hasAnyPlayableStream() {
-        return !videoSources.isEmpty() || !commentarySources.isEmpty();
+        return getBestVideoSource() != null || getBestCommentarySource() != null;
     }
 
     public boolean hasDualSyncStreams() {
-        return !videoSources.isEmpty() && !commentarySources.isEmpty();
+        StreamSource bestVideo = getBestVideoSource();
+        return bestVideo != null && getBestCommentarySourceExcluding(bestVideo.url) != null;
     }
 
     public int getTotalStreamCount() {
         return videoSources.size() + commentarySources.size();
     }
 
-    public StreamSource getBestVideoSource() {
+    public int getPlayableStreamCount() {
+        Set<String> urls = new HashSet<>();
         for (StreamSource src : videoSources) {
             if (src != null && src.isPlayableHls()) {
-                return src;
+                urls.add(src.url);
             }
         }
-        return videoSources.isEmpty() ? null : videoSources.get(0);
+        for (StreamSource src : commentarySources) {
+            if (src != null && src.isPlayableHls()) {
+                urls.add(src.url);
+            }
+        }
+        return urls.size();
+    }
+
+    public int getPlayableCommentaryCountExcluding(String excludeUrl) {
+        Set<String> urls = new HashSet<>();
+        for (StreamSource src : commentarySources) {
+            if (isSelectableCommentary(src, excludeUrl)) {
+                urls.add(src.url);
+            }
+        }
+        return urls.size();
+    }
+
+    public boolean has4kStream() {
+        for (StreamSource src : videoSources) {
+            if (src != null && src.isPlayableHls()
+                    && com.bongda.tv.player.VideoQualityPolicy.is4kSource(
+                            src.qualityLabel, src.label, src.url)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public StreamSource getBestVideoSource() {
+        StreamSource best = null;
+        int bestTier = -1;
+        float bestFps = -1f;
+        for (StreamSource src : videoSources) {
+            if (src == null || !src.isPlayableHls()) {
+                continue;
+            }
+            int tier = com.bongda.tv.player.VideoQualityPolicy.inferQualityTierScore(
+                    src.qualityLabel, src.label, src.url);
+            float fps = src.fpsHint > 0f ? src.fpsHint : 0f;
+            if (best == null || tier > bestTier || (tier == bestTier && fps > bestFps)) {
+                best = src;
+                bestTier = tier;
+                bestFps = fps;
+            }
+        }
+        return best;
     }
 
     public StreamSource getBestCommentarySource() {
+        return getBestCommentarySourceExcluding(null);
+    }
+
+    public StreamSource getBestCommentarySourceExcluding(String excludeUrl) {
         for (StreamSource src : commentarySources) {
-            if (src != null && src.isPlayableHls() && src.vietnameseCommentator && src.streamLive) {
+            if (isSelectableCommentary(src, excludeUrl) && src.vietnameseCommentator && src.streamLive) {
                 return src;
             }
         }
         for (StreamSource src : commentarySources) {
-            if (src != null && src.isPlayableHls() && src.vietnameseCommentator) {
+            if (isSelectableCommentary(src, excludeUrl) && src.vietnameseCommentator) {
                 return src;
             }
         }
         for (StreamSource src : commentarySources) {
-            if (src != null && src.isPlayableHls()) {
+            if (isSelectableCommentary(src, excludeUrl)) {
                 return src;
             }
         }
-        return commentarySources.isEmpty() ? null : commentarySources.get(0);
+        return null;
+    }
+
+    private static boolean isSelectableCommentary(StreamSource src, String excludeUrl) {
+        if (src == null || !src.isPlayableHls()) {
+            return false;
+        }
+        return excludeUrl == null || excludeUrl.isEmpty() || !src.url.equals(excludeUrl);
     }
 }

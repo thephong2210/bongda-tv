@@ -31,6 +31,11 @@ public final class SmoothVideoRenderer extends MediaCodecVideoRenderer {
     private Handler playbackCallbackHandler;
     private float currentSpeed = 1.0f;
     private int renderedFrameCounter = 0;
+    private volatile String activeDecoderName = "";
+
+    public String getActiveDecoderName() {
+        return activeDecoderName;
+    }
 
     public SmoothVideoRenderer(
             Context context,
@@ -61,6 +66,7 @@ public final class SmoothVideoRenderer extends MediaCodecVideoRenderer {
             long initializedTimestampMs,
             long initializationDurationMs) {
         super.onCodecInitialized(name, configuration, initializedTimestampMs, initializationDurationMs);
+        activeDecoderName = name != null ? name : "";
         MediaCodecAdapter codec = getCodec();
         if (codec != null) {
             if (playbackCallbackHandler == null) {
@@ -79,14 +85,43 @@ public final class SmoothVideoRenderer extends MediaCodecVideoRenderer {
     @Override
     protected void onOutputFormatChanged(@NonNull Format format, @Nullable MediaFormat mediaFormat) {
         super.onOutputFormatChanged(format, mediaFormat);
-        float fps = format.frameRate;
+        float fps = sanitizeFrameRate(format.frameRate);
         if (fps <= 0f && mediaFormat != null && mediaFormat.containsKey(MediaFormat.KEY_FRAME_RATE)) {
+            fps = readFrameRateCompat(mediaFormat);
+        }
+        if (fps > 0f) {
+            pacer.onFormatFrameRate(fps);
+        }
+    }
+
+    static float sanitizeFrameRate(float fps) {
+        return (fps > 0f && Float.isFinite(fps)) ? fps : -1f;
+    }
+
+    private static float readFrameRateCompat(MediaFormat mediaFormat) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
             try {
-                fps = mediaFormat.getInteger(MediaFormat.KEY_FRAME_RATE);
+                int type = mediaFormat.getValueTypeForKey(MediaFormat.KEY_FRAME_RATE);
+                if (type == MediaFormat.TYPE_FLOAT) {
+                    return sanitizeFrameRate(mediaFormat.getFloat(MediaFormat.KEY_FRAME_RATE));
+                }
+                if (type == MediaFormat.TYPE_INTEGER) {
+                    return sanitizeFrameRate(mediaFormat.getInteger(MediaFormat.KEY_FRAME_RATE));
+                }
+                return -1f;
             } catch (Throwable ignored) {
+                return -1f;
             }
         }
-        pacer.onFormatFrameRate(fps);
+        try {
+            return sanitizeFrameRate(mediaFormat.getInteger(MediaFormat.KEY_FRAME_RATE));
+        } catch (Throwable ignored) {
+            try {
+                return sanitizeFrameRate(mediaFormat.getFloat(MediaFormat.KEY_FRAME_RATE));
+            } catch (Throwable ignored2) {
+                return -1f;
+            }
+        }
     }
 
     @Override
@@ -117,7 +152,8 @@ public final class SmoothVideoRenderer extends MediaCodecVideoRenderer {
                 currentSpeed,
                 System.nanoTime());
         renderedFrameCounter++;
-        if (renderedFrameCounter == 30 || (renderedFrameCounter % LOG_INTERVAL_FRAMES) == 0) {
+        if ((renderedFrameCounter == 30 || (renderedFrameCounter % LOG_INTERVAL_FRAMES) == 0)
+                && Log.isLoggable(TAG, Log.DEBUG)) {
             Log.d(TAG, "frames=" + renderedFrameCounter
                     + " hwPeriodMs=" + (pacer.getMeasuredHwPeriodNs() / 1_000_000.0)
                     + " mismatch=" + pacer.isMismatchDetected()
